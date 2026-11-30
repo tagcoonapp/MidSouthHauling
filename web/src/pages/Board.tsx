@@ -5,7 +5,7 @@ import { api } from "../api";
 import { CallPill, ErrorText, JobTypePill, Modal } from "../components/bits";
 import { JobDrawer } from "./JobDrawer";
 import { JobMap } from "../components/JobMap";
-import { CALL_STATUS_LABELS, baseCustomerName, daysOnUs, schedulingNotesFor, type CalendarNote, type CallStatus, type Lot, type SchedulingNote } from "../../../shared/domain";
+import { CALL_STATUS_LABELS, baseCustomerName, daysOnUs, mapCategory, schedulingNotesFor, type CalendarNote, type CallStatus, type Lot, type SchedulingNote } from "../../../shared/domain";
 import { NotesWarning, useSchedulingNotes } from "./SchedulingNotes";
 import { legFor, planMiles, roadMiles, suggestDay, type Leg, type Pt } from "../../../shared/route";
 import { copyImportInstructions } from "./Import";
@@ -351,7 +351,7 @@ export function Board({ me }: { me: Me }) {
                     ) : (
                       <div
                         data-id={it.id}
-                        className={`ev compact${it.job.stage !== "scheduled" ? " done" : ""}`}
+                        className={`ev compact cat-${mapCategory(it.job.jobType, it.job.customerName)}${it.job.stage !== "scheduled" ? " done" : ""}`}
                         style={{ borderLeftColor: it.job.driverColor ?? "#98a2b3" }}
                         draggable={canEdit && it.job.stage === "scheduled"}
                         onDragStart={(e) => { onDragStart(e, it.job); dragFromDay.current = d; (e.currentTarget as HTMLElement).classList.add("dragging"); }}
