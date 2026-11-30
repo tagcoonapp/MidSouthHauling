@@ -26,8 +26,14 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
  * The map grabs mouse-downs for panning (so the browser's drag-and-drop never starts), so pins use their own
  * pointer drag: a label follows the pointer and the drop goes to whatever [data-drop] element is under it.
  */
-export function JobMap({ jobs, lots = [], onOpen, onPinDrop, onPinHover, big, onToggleSize }: {
+export interface MapRoute { color: string; label: string; points: { lat: number; lng: number }[]; miles: number }
+
+export function JobMap({ jobs, lots = [], routes, dayLabel, onExitDay, onOpen, onPinDrop, onPinHover, big, onToggleSize }: {
   jobs: OfficeJob[];
+  /** "Show on map" for one day: each driver's route, home → stops → home. */
+  routes?: MapRoute[];
+  dayLabel?: string;
+  onExitDay?: () => void;
   /** Premier lots, drawn as small gray markers under the job pins. */
   lots?: Lot[];
   onOpen: (id: string) => void;
@@ -86,6 +92,37 @@ export function JobMap({ jobs, lots = [], onOpen, onPinDrop, onPinHover, big, on
     if (m.isStyleLoaded()) void apply();
     else m.once("load", () => void apply());
   }, [lots, showLots, mapReady]);
+
+  // Day routes: straight lines between stops in each driver's color, plus a home marker.
+  useEffect(() => {
+    const m = map.current;
+    if (!m) return;
+    const lines = (routes ?? []).filter((r) => r.points.length > 1);
+    const data = {
+      type: "FeatureCollection" as const,
+      features: [
+        ...lines.map((r) => ({ type: "Feature" as const, geometry: { type: "LineString" as const, coordinates: r.points.map((p) => [p.lng, p.lat]) }, properties: { color: r.color } })),
+        ...lines.map((r) => ({ type: "Feature" as const, geometry: { type: "Point" as const, coordinates: [r.points[0]!.lng, r.points[0]!.lat] }, properties: { color: r.color } })),
+      ],
+    };
+    const apply = () => {
+      const src = m.getSource("routes") as maplibregl.GeoJSONSource | undefined;
+      if (src) src.setData(data);
+      else {
+        m.addSource("routes", { type: "geojson", data });
+        m.addLayer({ id: "routes-casing", type: "line", source: "routes", filter: ["==", ["geometry-type"], "LineString"], paint: { "line-color": "#fff", "line-width": 7, "line-opacity": 0.9 }, layout: { "line-join": "round", "line-cap": "round" } });
+        m.addLayer({ id: "routes", type: "line", source: "routes", filter: ["==", ["geometry-type"], "LineString"], paint: { "line-color": ["get", "color"], "line-width": 4, "line-dasharray": [2, 1.2] }, layout: { "line-join": "round", "line-cap": "round" } });
+        m.addLayer({ id: "routes-home", type: "circle", source: "routes", filter: ["==", ["geometry-type"], "Point"], paint: { "circle-radius": 7, "circle-color": ["get", "color"], "circle-stroke-color": "#fff", "circle-stroke-width": 3 } });
+      }
+      if (lines.length) {
+        const b = new maplibregl.LngLatBounds();
+        lines.forEach((r) => r.points.forEach((p) => b.extend([p.lng, p.lat])));
+        m.fitBounds(b, { padding: 60, maxZoom: 11, duration: 400 });
+      }
+    };
+    if (m.isStyleLoaded()) apply();
+    else m.once("load", apply);
+  }, [routes, mapReady]);
   const cb = useRef({ onOpen, onPinDrop, onPinHover });
   cb.current = { onOpen, onPinDrop, onPinHover };
 
@@ -233,6 +270,12 @@ export function JobMap({ jobs, lots = [], onOpen, onPinDrop, onPinHover, big, on
           {unplaced > 0 && <span className="muted">· {unplaced} not on the map yet</span>}
         </div>
       </div>
+      {dayLabel && (
+        <div className="map-day-banner">
+          <span>🗺 <b>{dayLabel}</b>{routes?.length ? ` · ${routes.map((r) => `${r.label} ~${Math.round(r.miles)} mi`).join(" · ")}` : " · no jobs with a map location"}</span>
+          {onExitDay && <button className="btn small" onClick={onExitDay}>Back to pipeline</button>}
+        </div>
+      )}
       <div ref={el} className="map-canvas" />
     </section>
   );

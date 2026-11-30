@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useRef, useState, type DragEvent } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CALL_STATUSES, JOB_TYPES, type JobType, type Me, type OfficeJob, type TeamMember } from "../../../shared/domain";
 import { api } from "../api";
@@ -7,7 +7,7 @@ import { JobDrawer } from "./JobDrawer";
 import { JobMap } from "../components/JobMap";
 import { CALL_STATUS_LABELS, baseCustomerName, daysOnUs, schedulingNotesFor, type CalendarNote, type CallStatus, type Lot, type SchedulingNote } from "../../../shared/domain";
 import { NotesWarning, useSchedulingNotes } from "./SchedulingNotes";
-import { suggestDay } from "../../../shared/route";
+import { legFor, planMiles, roadMiles, suggestDay, type Leg, type Pt } from "../../../shared/route";
 import { copyImportInstructions } from "./Import";
 import { useNavigate } from "react-router-dom";
 import { addDays, fmtDay, jobTypeLabel, mapsUrl, money, weekStart, addressLine } from "../util";
@@ -66,6 +66,16 @@ export function Board({ me }: { me: Me }) {
   // Notes of the job being dragged, shown at the top while dragging; and a confirm when moving a scheduled job with notes.
   const [dragNotes, setDragNotes] = useState<{ name: string; notes: SchedulingNote[] } | null>(null);
   const [suggestFor, setSuggestFor] = useState<string | null>(null);
+  const [dayMenu, setDayMenu] = useState<string | null>(null);
+  const [menuPos, setMenuPos] = useState({ x: 0, y: 0 });
+  const [mapDay, setMapDay] = useState<string | null>(null);
+  const [fuelFor, setFuelFor] = useState<string | null>(null);
+  useEffect(() => {
+    if (!dayMenu) return;
+    const close = () => setDayMenu(null);
+    window.addEventListener("mousedown", close);
+    return () => window.removeEventListener("mousedown", close);
+  }, [dayMenu]);
   const [confirmMove, setConfirmMove] = useState<{ job: OfficeJob; date: string; go: () => void } | null>(null);
 
   const noteMove = useMutation({
@@ -88,6 +98,22 @@ export function Board({ me }: { me: Me }) {
   const pipeline = search.trim() ? allPipeline.filter((j) => matchesSearch(j, search)) : allPipeline;
   const days = Array.from({ length: 7 }, (_, i) => addDays(from, i));
   const notes = board.data.notes ?? [];
+  /** Each driver's jobs that day in calendar order, with the route home → stops → home. Respects the driver filter. */
+  const routesFor = (d: string) => {
+    const dayJobs = scheduled.filter((j) => j.scheduledDate === d && j.driverId && (!activeFilter || j.driverId === activeFilter));
+    const byDriver = new Map<string, OfficeJob[]>();
+    for (const j of dayJobs) byDriver.set(j.driverId!, [...(byDriver.get(j.driverId!) ?? []), j]);
+    return [...byDriver.entries()].map(([driverId, js]) => {
+      const sorted = [...js].sort((a, b) => a.sortOrder - b.sortOrder);
+      const driver = (team.data ?? []).find((u) => u.id === driverId);
+      const home = driver?.homeLat != null && driver.homeLng != null ? { lat: driver.homeLat, lng: driver.homeLng } : null;
+      const legs = sorted.map((j) => legFor(j, lots.data ?? [])).filter((l): l is Leg => !!l);
+      const pts = [...(home ? [home] : []), ...legs.flatMap((l) => [l.from, l.to]), ...(home ? [home] : [])]
+        .filter((p, i, a) => i === 0 || p.lat !== a[i - 1]!.lat || p.lng !== a[i - 1]!.lng);
+      const miles = home ? planMiles(home, legs).miles : pts.slice(1).reduce((t, p, i) => t + roadMiles(pts[i]!, p), 0);
+      return { driverId, name: driver?.name ?? sorted[0]!.driverName ?? "Driver", color: driver?.color ?? sorted[0]!.driverColor ?? "#667085", home, jobs: sorted, legs, points: pts, miles };
+    });
+  };
   const itemsFor = (d: string, filtered: boolean): DayItem[] =>
     [
       ...scheduled.filter((j) => j.scheduledDate === d && (!filtered || !activeFilter || j.driverId === activeFilter)).map((j) => ({ kind: "job" as const, id: j.id, sortOrder: j.sortOrder, job: j })),
@@ -289,15 +315,21 @@ export function Board({ me }: { me: Me }) {
             const items = itemsFor(d, true);
             const jobCount = items.filter((x) => x.kind === "job").length;
             return (
-              <section key={d} data-drop={d} className={`day${d === today ? " today" : ""}${dropTarget === d ? " drop" : ""}`} {...dropProps(d)}>
-                <h3>
+              <section key={d} data-drop={d} className={`day${d === today ? " today" : ""}${dropTarget === d ? " drop" : ""}${mapDay === d ? " map-on" : ""}`} {...dropProps(d)}>
+                <h3 style={{ position: "relative" }}>
+                  {dayMenu === d && (
+                    <div className="day-menu" role="menu" style={{ left: menuPos.x, top: menuPos.y }} onMouseDown={(e) => e.stopPropagation()}>
+                      <button role="menuitem" disabled={!canEdit || d < today} onClick={() => { setDayMenu(null); setSuggestFor(d); }}>✨ Suggest schedule</button>
+                      <button role="menuitem" disabled={!canEdit || !routesFor(d).some((r) => r.jobs.length > 1)} onClick={() => { setDayMenu(null); setFuelFor(d); }}>⛽ Fuel-efficient order</button>
+                      <button role="menuitem" onClick={() => { setDayMenu(null); setMapDay(mapDay === d ? null : d); }}>{mapDay === d ? "🗺 Hide from map" : "🗺 Show on map"}</button>
+                      {canEdit && <button role="menuitem" onClick={() => { setDayMenu(null); setNoteEdit({ date: d }); }}>📝 Add note</button>}
+                    </div>
+                  )}
                   {fmtDay(d, { weekday: "short", day: "numeric" }).toUpperCase()}
                   <span className="row" style={{ gap: 6 }}>
-                    {canEdit && d >= today && jobCount === 0 && (
-                      <button className="add-note suggest-btn" title="Suggest the most fuel-efficient 2–3 jobs for a driver" onClick={() => setSuggestFor(d)}>✨ Suggest</button>
-                    )}
-                    {canEdit && <button className="add-note" title="Add a note to this day" onClick={() => setNoteEdit({ date: d })}>＋ Note</button>}
                     {jobCount}
+                    <button className="day-menu-btn" aria-label={`Options for ${fmtDay(d)}`} title="Day options" onMouseDown={(e) => e.stopPropagation()}
+                      onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenuPos({ x: Math.min(r.right, window.innerWidth - 8), y: r.bottom + 4 }); setDayMenu(dayMenu === d ? null : d); }}>⋯</button>
                   </span>
                 </h3>
                 {items.map((it, i) => (
@@ -342,7 +374,20 @@ export function Board({ me }: { me: Me }) {
             );
           })}
         </div>
-        <JobMap jobs={pipeline} lots={lots.data ?? []} onOpen={setOpenId} onPinDrop={canEdit ? placeJob : undefined} onPinHover={setDropTarget} big={mapBig} onToggleSize={toggleMap} />
+        {mapDay ? (
+          <JobMap
+            jobs={routesFor(mapDay).flatMap((r) => r.jobs)}
+            lots={lots.data ?? []}
+            routes={routesFor(mapDay).map((r) => ({ color: r.color, label: r.name, points: r.points, miles: r.miles }))}
+            dayLabel={`Route for ${fmtDay(mapDay, { weekday: "long", month: "short", day: "numeric" })}`}
+            onExitDay={() => setMapDay(null)}
+            onOpen={setOpenId}
+            big={mapBig}
+            onToggleSize={toggleMap}
+          />
+        ) : (
+          <JobMap jobs={pipeline} lots={lots.data ?? []} onOpen={setOpenId} onPinDrop={canEdit ? placeJob : undefined} onPinHover={setDropTarget} big={mapBig} onToggleSize={toggleMap} />
+        )}
         </div>
       </div>
 
@@ -351,6 +396,15 @@ export function Board({ me }: { me: Me }) {
           <b>🗒 {dragNotes.name} has a scheduling note:</b>
           {dragNotes.notes.map((n) => <div key={n.id}>“{n.text}” <span className="muted small">· {n.author}</span></div>)}
         </div>
+      )}
+      {fuelFor && (
+        <FuelOrderModal
+          date={fuelFor}
+          routes={routesFor(fuelFor)}
+          lots={lots.data ?? []}
+          onClose={() => setFuelFor(null)}
+          onApply={(orders) => { orders.forEach(([id, sortOrder]) => move.mutate({ id, body: { sortOrder } })); setFuelFor(null); }}
+        />
       )}
       {suggestFor && (
         <SuggestModal
@@ -653,6 +707,64 @@ function SuggestModal({ date, drivers, initialDriver, jobs, lots, notesOf, onClo
             </div>
           </div>
         ))}
+      </div>
+    </Modal>
+  );
+}
+
+type DayRoute = { driverId: string; name: string; color: string; home: Pt | null; jobs: OfficeJob[]; legs: Leg[]; miles: number };
+
+/** Best order for one driver's stops (all orders up to 7 stops). */
+function bestOrder(home: Pt | null, legs: Leg[]): Leg[] {
+  if (legs.length < 2 || legs.length > 7) return legs;
+  const start = home ?? legs[0]!.from;
+  let best = legs, bestMiles = planMiles(start, legs).miles;
+  const perm = (rest: Leg[], acc: Leg[]) => {
+    if (!rest.length) { const m = planMiles(start, acc).miles; if (m < bestMiles - 0.01) { bestMiles = m; best = acc; } return; }
+    rest.forEach((l, i) => perm([...rest.slice(0, i), ...rest.slice(i + 1)], [...acc, l]));
+  };
+  perm(legs, []);
+  return best;
+}
+
+function FuelOrderModal({ date, routes, onClose, onApply }: {
+  date: string; routes: DayRoute[]; lots: Lot[]; onClose: () => void; onApply: (orders: [string, number][]) => void;
+}) {
+  const plans = routes.filter((r) => r.legs.length > 1).map((r) => {
+    const start = r.home ?? r.legs[0]!.from;
+    const now = planMiles(start, r.legs).miles;
+    const order = bestOrder(r.home, r.legs);
+    const next = planMiles(start, order).miles;
+    return { r, order, now, next, changed: order.some((l, i) => l.job.id !== r.legs[i]!.job.id) };
+  });
+  const orders: [string, number][] = plans.filter((p) => p.changed).flatMap((p) => {
+    // Reuse the jobs' own slots so notes between them stay where they are.
+    const slots = p.r.legs.map((l) => p.r.jobs.find((j) => j.id === l.job.id)!.sortOrder).sort((a, b) => a - b);
+    return p.order.map((l, i) => [l.job.id, slots[i]!] as [string, number]);
+  });
+  return (
+    <Modal title={`Fuel-efficient order · ${fmtDay(date, { weekday: "long", month: "short", day: "numeric" })}`} onClose={onClose} wide>
+      <div className="form">
+        {plans.length === 0 && <div className="muted">No driver has 2 or more jobs with a map location this day.</div>}
+        {plans.map(({ r, order, now, next, changed }) => (
+          <div key={r.driverId} className="card pad suggest-plan">
+            <div className="row">
+              <b><i className="dot" style={{ background: r.color }} /> {r.name}</b>
+              <span className="small">{changed ? <><s className="muted">{Math.round(now)} mi</s> → <b>{Math.round(next)} mi</b> <span className="ok-text">saves ~{Math.round(now - next)} mi</span></> : <span className="ok-text">Already the shortest order ({Math.round(now)} mi)</span>}</span>
+            </div>
+            {!r.home && <div className="muted small">No home set for {r.name} (Team page), so this starts at the first stop.</div>}
+            <ol className="suggest-legs">
+              {order.map((l) => (
+                <li key={l.job.id}><b>{baseCustomerName(l.job.customerName)}</b> <span className="small muted">{l.fromLabel !== l.toLabel ? `${l.fromLabel} → ${l.toLabel}` : ""}</span></li>
+              ))}
+            </ol>
+          </div>
+        ))}
+        <p className="muted small">Miles are road estimates, home to home. Jobs without a map location keep their place.</p>
+        <div className="row-end">
+          <button className="btn" onClick={onClose}>Cancel</button>
+          <button className="btn pri" disabled={!orders.length} onClick={() => onApply(orders)}>{orders.length ? "Use this order" : "Nothing to change"}</button>
+        </div>
       </div>
     </Modal>
   );
