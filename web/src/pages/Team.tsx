@@ -69,12 +69,16 @@ function PersonModal({ me, person, onClose }: { me: Me; person?: TeamMember; onC
   const [password, setPassword] = useState("");
   const [haul, setHaul] = useState(pctStr(person?.payHaulPct));
   const [repo, setRepo] = useState(pctStr(person?.payRepoPct));
+  const [home, setHome] = useState(person?.homeAddress ?? "");
   const save = useMutation({
     mutationFn: async () => {
-      const pay = role === "driver" ? { payHaulPct: haul.trim() === "" ? null : haul, payRepoPct: repo.trim() === "" ? null : repo } : {};
+      const pay = role === "driver" ? {
+        payHaulPct: haul.trim() === "" ? null : haul, payRepoPct: repo.trim() === "" ? null : repo,
+        ...(home.trim() !== (person?.homeAddress ?? "") ? { homeAddress: home } : {}),
+      } : {};
       if (person) return api.patch(`/team/${person.id}`, { name, role, color: color || undefined, password: password || undefined, ...pay });
       const made = await api.post<TeamMember>("/team", { name, username, role, color: color || undefined, password });
-      if (role === "driver" && (haul || repo)) await api.patch(`/team/${made.id}`, pay);
+      if (role === "driver" && (haul || repo || home)) await api.patch(`/team/${made.id}`, pay);
       return made;
     },
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["team"] }); onClose(); },
@@ -98,6 +102,9 @@ function PersonModal({ me, person, onClose }: { me: Me; person?: TeamMember; onC
         </div>
         {role === "driver" && (
           <>
+            <label>Home (where their day starts and ends, for Suggest schedule)
+              <input value={home} placeholder="e.g. Weaver, AL or a street address" onChange={(e) => setHome(e.target.value)} />
+            </label>
             <label>Driver pay (the driver never sees this)</label>
             <div className="grid2">
               <label className="small">Hauls: New, Used, Shop Build, INV (%)

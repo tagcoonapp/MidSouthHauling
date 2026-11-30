@@ -1,12 +1,13 @@
-import { Fragment, useRef, useState, type DragEvent } from "react";
+import { Fragment, useMemo, useRef, useState, type DragEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CALL_STATUSES, JOB_TYPES, type JobType, type Me, type OfficeJob, type TeamMember } from "../../../shared/domain";
 import { api } from "../api";
 import { CallPill, ErrorText, JobTypePill, Modal } from "../components/bits";
 import { JobDrawer } from "./JobDrawer";
 import { JobMap } from "../components/JobMap";
-import { CALL_STATUS_LABELS, daysOnUs, schedulingNotesFor, type CalendarNote, type CallStatus, type Lot, type SchedulingNote } from "../../../shared/domain";
+import { CALL_STATUS_LABELS, baseCustomerName, daysOnUs, schedulingNotesFor, type CalendarNote, type CallStatus, type Lot, type SchedulingNote } from "../../../shared/domain";
 import { NotesWarning, useSchedulingNotes } from "./SchedulingNotes";
+import { suggestDay } from "../../../shared/route";
 import { copyImportInstructions } from "./Import";
 import { useNavigate } from "react-router-dom";
 import { addDays, fmtDay, jobTypeLabel, mapsUrl, money, weekStart, addressLine } from "../util";
@@ -64,6 +65,7 @@ export function Board({ me }: { me: Me }) {
   const notesOf = (j: OfficeJob) => schedulingNotesFor(schedNotes, j);
   // Notes of the job being dragged, shown at the top while dragging; and a confirm when moving a scheduled job with notes.
   const [dragNotes, setDragNotes] = useState<{ name: string; notes: SchedulingNote[] } | null>(null);
+  const [suggestFor, setSuggestFor] = useState<string | null>(null);
   const [confirmMove, setConfirmMove] = useState<{ job: OfficeJob; date: string; go: () => void } | null>(null);
 
   const noteMove = useMutation({
@@ -288,6 +290,9 @@ export function Board({ me }: { me: Me }) {
                 <h3>
                   {fmtDay(d, { weekday: "short", day: "numeric" }).toUpperCase()}
                   <span className="row" style={{ gap: 6 }}>
+                    {canEdit && d >= today && jobCount === 0 && (
+                      <button className="add-note suggest-btn" title="Suggest the most fuel-efficient 2–3 jobs for a driver" onClick={() => setSuggestFor(d)}>✨ Suggest</button>
+                    )}
                     {canEdit && <button className="add-note" title="Add a note to this day" onClick={() => setNoteEdit({ date: d })}>＋ Note</button>}
                     {jobCount}
                   </span>
@@ -343,6 +348,22 @@ export function Board({ me }: { me: Me }) {
           <b>🗒 {dragNotes.name} has a scheduling note:</b>
           {dragNotes.notes.map((n) => <div key={n.id}>“{n.text}” <span className="muted small">· {n.author}</span></div>)}
         </div>
+      )}
+      {suggestFor && (
+        <SuggestModal
+          date={suggestFor}
+          drivers={drivers}
+          initialDriver={activeFilter}
+          jobs={allPipeline}
+          lots={lots.data ?? []}
+          notesOf={notesOf}
+          onClose={() => setSuggestFor(null)}
+          onSchedule={(driverId, ids) => {
+            const base = Math.max(0, ...itemsFor(suggestFor, false).map((x) => x.sortOrder));
+            ids.forEach((id, i) => move.mutate({ id, body: { driverId, scheduledDate: suggestFor, sortOrder: base + 10 * (i + 1) } }));
+            setSuggestFor(null);
+          }}
+        />
       )}
       {confirmMove && (
         <Modal title={`Move ${confirmMove.job.customerName} → ${fmtDay(confirmMove.date)}?`} onClose={() => setConfirmMove(null)}>
@@ -539,6 +560,77 @@ function NoteModal({ note, date, drivers, defaultDriver, onClose, onSaved }: {
           <button className="btn pri" disabled={!text.trim() || save.isPending}>Save</button>
         </div>
       </form>
+    </Modal>
+  );
+}
+
+function SuggestModal({ date, drivers, initialDriver, jobs, lots, notesOf, onClose, onSchedule }: {
+  date: string; drivers: TeamMember[]; initialDriver: string; jobs: OfficeJob[]; lots: Lot[];
+  notesOf: (j: OfficeJob) => SchedulingNote[];
+  onClose: () => void; onSchedule: (driverId: string, jobIds: string[]) => void;
+}) {
+  const withHome = drivers.filter((d) => d.homeLat != null && d.homeLng != null);
+  const [driverId, setDriverId] = useState(withHome.some((d) => d.id === initialDriver) ? initialDriver : withHome.length === 1 ? withHome[0]!.id : "");
+  const [stops, setStops] = useState(3);
+  const driver = drivers.find((d) => d.id === driverId);
+  const plans = useMemo(
+    () => (driver?.homeLat != null && driver.homeLng != null ? suggestDay({ lat: driver.homeLat, lng: driver.homeLng }, jobs, lots, stops) : []),
+    [driver, jobs, lots, stops],
+  );
+  const onMap = jobs.filter((j) => j.lat !== null).length;
+  const mi = (n: number) => `${Math.round(n)} mi`;
+  return (
+    <Modal title={`Suggest a day · ${fmtDay(date, { weekday: "long", month: "short", day: "numeric" })}`} onClose={onClose} wide>
+      <div className="form">
+        <label>Driver</label>
+        <div className="driver-pick">
+          {drivers.map((d) => {
+            const ok = d.homeLat != null && d.homeLng != null;
+            return (
+              <button key={d.id} type="button" disabled={!ok} title={ok ? d.homeAddress : "Add their home on the Team page first"}
+                className={`driver-chip${driverId === d.id ? " on" : ""}`} style={{ borderColor: d.color, opacity: ok ? 1 : 0.45 }} onClick={() => setDriverId(d.id)}>
+                <i className="dot" style={{ background: d.color }} /> {d.name}{ok ? <span className="muted small"> · {d.homeAddress}</span> : <span className="muted small"> · no home set</span>}
+              </button>
+            );
+          })}
+        </div>
+        <div className="row-wrap" style={{ gap: 8, alignItems: "center" }}>
+          <span className="muted small">Stops:</span>
+          <div className="seg small-seg">
+            {[2, 3].map((n) => <button key={n} type="button" className={stops === n ? "on" : ""} onClick={() => setStops(n)}>{n}</button>)}
+          </div>
+          <span className="muted small">From {onMap} pipeline job{onMap === 1 ? "" : "s"} on the map. Miles are road estimates, home to home.</span>
+        </div>
+        {!driver ? <div className="muted">Pick a driver.</div> : plans.length === 0 ? <div className="muted">No pipeline jobs on the map to suggest.</div> : plans.map((p, i) => (
+          <div key={i} className={`card pad suggest-plan${i === 0 ? " best" : ""}`}>
+            <div className="row">
+              <b>{i === 0 ? "⭐ Best: " : `Option ${i + 1}: `}{mi(p.miles)} total</b>
+              <span className="muted small">{mi(p.loadedMiles)} loaded · {mi(p.miles - p.loadedMiles)} empty · {mi(p.miles / p.legs.length)} per job</span>
+            </div>
+            <div className="muted small mt">🏠 Leave home ({driver.homeAddress})</div>
+            <ol className="suggest-legs">
+              {p.legs.map((l) => {
+                const j = jobs.find((x) => x.id === l.job.id)!;
+                const notes = notesOf(j);
+                return (
+                  <li key={l.job.id}>
+                    <b>{baseCustomerName(j.customerName)}</b> <JobTypePill type={j.jobType} />{" "}
+                    <span className="small muted">
+                      {l.fromLabel !== l.toLabel ? `${l.fromLabel} → ${l.toLabel}` : addressLine(j.address, j.city)}
+                      {l.note ? ` · ${l.note}` : ""}{j.geoApprox ? " · town only" : ""} · {CALL_STATUS_LABELS[j.callStatus]} · {daysOnUs(j.createdAt)} days on us
+                    </span>
+                    {notes.length > 0 && <div className="small sched-inline">🗒 {notes.map((n) => n.text).join(" / ")}</div>}
+                  </li>
+                );
+              })}
+            </ol>
+            <div className="muted small">🏠 Back home</div>
+            <div className="row-end">
+              <button className="btn pri small" onClick={() => onSchedule(driver.id, p.legs.map((l) => l.job.id))}>Schedule these {p.legs.length} for {driver.name}</button>
+            </div>
+          </div>
+        ))}
+      </div>
     </Modal>
   );
 }

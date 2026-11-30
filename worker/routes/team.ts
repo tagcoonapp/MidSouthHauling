@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { DRIVER_COLORS, isRole, type TeamMember } from "../../shared/domain";
 import { endAllSessionsFor, hashPassword, newId, requirePermission } from "../auth";
 import type { AppEnv } from "../env";
+import { geocodeAddress } from "../geocode";
 import { cleanUsername, MIN_PASSWORD } from "./auth";
 
 export const teamRoutes = new Hono<AppEnv>();
@@ -15,6 +16,9 @@ interface UserRow {
   active: number;
   pay_haul_pct: number | null;
   pay_repo_pct: number | null;
+  home_address: string;
+  home_lat: number | null;
+  home_lng: number | null;
 }
 
 const toMember = (r: UserRow): TeamMember => ({
@@ -26,6 +30,9 @@ const toMember = (r: UserRow): TeamMember => ({
   active: !!r.active,
   payHaulPct: r.pay_haul_pct,
   payRepoPct: r.pay_repo_pct,
+  homeAddress: r.home_address ?? "",
+  homeLat: r.home_lat,
+  homeLng: r.home_lng,
 });
 
 const isColor = (v: unknown): v is string => typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v);
@@ -33,7 +40,7 @@ const isColor = (v: unknown): v is string => typeof v === "string" && /^#[0-9a-f
 /** Office roles need the driver list to schedule; only the scheduler sees usernames of everyone. */
 teamRoutes.get("/", requirePermission("editSchedule"), async (c) => {
   const { results } = await c.env.DB.prepare(
-    "SELECT id, name, username, role, color, active, pay_haul_pct, pay_repo_pct FROM users ORDER BY active DESC, role, name",
+    "SELECT id, name, username, role, color, active, pay_haul_pct, pay_repo_pct, home_address, home_lat, home_lng FROM users ORDER BY active DESC, role, name",
   ).all<UserRow>();
   return c.json(results.map(toMember));
 });
@@ -64,7 +71,7 @@ teamRoutes.post("/", requirePermission("manageTeam"), async (c) => {
     if (String(e).includes("UNIQUE")) return c.json({ error: "That username is taken." }, 409);
     throw e;
   }
-  const row = await c.env.DB.prepare("SELECT id, name, username, role, color, active, pay_haul_pct, pay_repo_pct FROM users WHERE id = ?").bind(id).first<UserRow>();
+  const row = await c.env.DB.prepare("SELECT id, name, username, role, color, active, pay_haul_pct, pay_repo_pct, home_address, home_lat, home_lng FROM users WHERE id = ?").bind(id).first<UserRow>();
   return c.json(toMember(row!), 201);
 });
 
@@ -91,6 +98,12 @@ teamRoutes.patch("/:id", requirePermission("manageTeam"), async (c) => {
     if (v !== null && !(Number.isFinite(v) && v >= 0 && v <= 100)) return c.json({ error: "Pay must be a percent from 0 to 100." }, 400);
     sets.push(`${col} = ?`); vals.push(v);
   }
+  if (typeof body.homeAddress === "string") {
+    const addr = body.homeAddress.trim().slice(0, 200);
+    const hit = addr ? await geocodeAddress(addr, "").catch(() => null) : null;
+    if (addr && !hit) return c.json({ error: "Couldn't find that home address on the map. Try adding the town and state (e.g. Weaver, AL)." }, 400);
+    sets.push("home_address = ?", "home_lat = ?", "home_lng = ?"); vals.push(addr, hit?.lat ?? null, hit?.lng ?? null);
+  }
   let resetPassword = false;
   if (typeof body.password === "string" && body.password) {
     if (body.password.length < MIN_PASSWORD) return c.json({ error: `Password must be at least ${MIN_PASSWORD} characters.` }, 400);
@@ -102,6 +115,6 @@ teamRoutes.patch("/:id", requirePermission("manageTeam"), async (c) => {
   const res = await c.env.DB.prepare(`UPDATE users SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, id).run();
   if (!res.meta.changes) return c.json({ error: "Not found." }, 404);
   if (resetPassword || body.active === false) await endAllSessionsFor(c.env.DB, id);
-  const row = await c.env.DB.prepare("SELECT id, name, username, role, color, active, pay_haul_pct, pay_repo_pct FROM users WHERE id = ?").bind(id).first<UserRow>();
+  const row = await c.env.DB.prepare("SELECT id, name, username, role, color, active, pay_haul_pct, pay_repo_pct, home_address, home_lat, home_lng FROM users WHERE id = ?").bind(id).first<UserRow>();
   return c.json(toMember(row!));
 });

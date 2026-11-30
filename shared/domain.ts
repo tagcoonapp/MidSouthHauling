@@ -203,6 +203,10 @@ export interface TeamMember {
   /** Office only: driver pay rates in percent of the expense. */
   payHaulPct?: number | null;
   payRepoPct?: number | null;
+  /** Drivers: where the day starts and ends (office only). */
+  homeAddress?: string;
+  homeLat?: number | null;
+  homeLng?: number | null;
 }
 
 export interface Photo {

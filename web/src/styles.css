@@ -460,3 +460,10 @@ tr.total-row td { border-top: 2px solid var(--line); font-weight: 650; }
 .legend .lot-key { width: 14px; height: 14px; vertical-align: -2px; }
 .lots-toggle { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
 .lots-toggle input { width: auto; margin: 0; }
+/* Suggest schedule */
+.suggest-btn { color: var(--pri); font-weight: 650; }
+.suggest-plan { margin-top: 10px; border: 1px solid var(--line); }
+.suggest-plan.best { border-color: var(--pri); box-shadow: 0 0 0 2px var(--tint); }
+.suggest-legs { margin: 8px 0 8px 20px; display: grid; gap: 6px; }
+.sched-inline { color: #92400e; background: #fffbeb; border-radius: 6px; padding: 2px 6px; margin-top: 2px; display: inline-block; }
+.small-seg button { padding: 4px 14px; }
