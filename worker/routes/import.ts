@@ -7,7 +7,7 @@ import type { AppEnv } from "../env";
 export const importRoutes = new Hono<AppEnv>();
 importRoutes.use("*", requirePermission("editSchedule"));
 
-type Status = "new" | "update" | "exists" | "duplicate_in_list";
+type Status = "new" | "update" | "exists" | "duplicate_in_list" | "skipped";
 export interface ImportPreviewRow extends ImportRow { status: Status; reason: string }
 
 interface Existing {
@@ -61,6 +61,8 @@ importRoutes.post("/", async (c) => {
   const preview: ImportPreviewRow[] = rows.map((r) => {
     const sk = normSerialKey(r.serial);
     const key = sk || `${nameKey(baseCustomerName(r.customerName))}|${nameKey(r.city)}`;
+    // INV Hauls don't go in the pipeline: they're put straight on the calendar by hand.
+    if (r.jobType === "inv_haul") return { ...r, status: "skipped", reason: "INV Haul: add it on the calendar" };
     if (seen.has(key)) return { ...r, status: "duplicate_in_list", reason: "Listed twice" };
     seen.add(key);
     const match = sk ? bySerial.get(sk) ?? byName.get(`${nameKey(baseCustomerName(r.customerName))}|${nameKey(r.city)}`) : byName.get(key);
@@ -76,7 +78,7 @@ importRoutes.post("/", async (c) => {
   const toAdd = preview.filter((r) => r.status === "new");
   // Open NetSuite jobs on the site that this (full) In Progress list no longer has. Private moves aren't in NetSuite.
   const missing: MissingJob[] = existing
-    .filter((e) => (e.stage === "pipeline" || e.stage === "scheduled") && e.job_type !== "private_move" && !matched.has(e.id))
+    .filter((e) => (e.stage === "pipeline" || e.stage === "scheduled") && e.job_type !== "private_move" && e.job_type !== "inv_haul" && !matched.has(e.id))
     .map((e) => ({ id: e.id, customerName: e.customer_name, jobType: e.job_type, stage: e.stage, scheduledDate: e.scheduled_date, serial: e.serial, createdAt: e.created_at }));
 
   if (!b.commit) return c.json({ rows: preview, bad, newCount: toAdd.length, updateCount: updates.length, missing });

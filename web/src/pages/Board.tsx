@@ -81,7 +81,9 @@ export function Board({ me }: { me: Me }) {
   });
 
   if (!board.data || !from) return <div className="muted">Loading…</div>;
-  const { pipeline: allPipeline, scheduled, today } = board.data;
+  const { pipeline: pipelineRaw, scheduled, today } = board.data;
+  // INV Hauls never sit in the pipeline; they go straight on the calendar.
+  const allPipeline = pipelineRaw.filter((j) => j.jobType !== "inv_haul");
   const missingNs = [...allPipeline, ...scheduled].filter((j) => j.missingFromNetsuiteAt && j.stage !== "submitted" && j.stage !== "approved");
   const pipeline = search.trim() ? allPipeline.filter((j) => matchesSearch(j, search)) : allPipeline;
   const days = Array.from({ length: 7 }, (_, i) => addDays(from, i));
@@ -142,6 +144,7 @@ export function Board({ me }: { me: Me }) {
     if (!job || !canEdit) return;
     setErr(null);
     if (target === "pipeline") {
+      if (job.jobType === "inv_haul") { setErr(new Error("INV Hauls don't go in the pipeline. Move it to another day or delete it.")); return; }
       if (job.stage === "scheduled") move.mutate({ id, body: { scheduledDate: null } });
       return;
     }
@@ -395,7 +398,7 @@ export function Board({ me }: { me: Me }) {
           onPick={(s) => { move.mutate({ id: menu.job.id, body: { callStatus: s } }); setMenu(null); }}
         />
       )}
-      {adding && <NewJobModal onClose={() => setAdding(false)} />}
+      {adding && <NewJobModal drivers={drivers} onClose={() => setAdding(false)} />}
       {assign && (
         <AssignModal
           notes={notesOf(assign.job)}
@@ -442,7 +445,7 @@ function AssignModal({ job, date, drivers, notes, onClose, onSave }: {
   );
 }
 
-function NewJobModal({ onClose }: { onClose: () => void }) {
+function NewJobModal({ drivers, onClose }: { drivers: TeamMember[]; onClose: () => void }) {
   const qc = useQueryClient();
   // Private moves are the most common manual entry (they aren't in NetSuite), so the form starts there.
   const [f, setF] = useState({ customerName: "", phone: "", address: "", city: "", serial: "", building: "", balance: "", jobType: "private_move" as JobType, officeNotes: "", tloNotes: "" });
@@ -450,13 +453,21 @@ function NewJobModal({ onClose }: { onClose: () => void }) {
   const [err, setErr] = useState<unknown>(null);
   const [dupe, setDupe] = useState(false);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  // INV Hauls skip the pipeline: they go straight on the calendar, so pick the day and driver now.
+  const isInv = f.jobType === "inv_haul";
+  const [day, setDay] = useState("");
+  const [driverId, setDriverId] = useState("");
   const create = useMutation({
-    mutationFn: (allowDuplicate: boolean) => api.post<OfficeJob>("/jobs", isPrivate ? { ...f, serial: "", balance: "", allowDuplicate } : { ...f, allowDuplicate }),
+    mutationFn: async (allowDuplicate: boolean) => {
+      const job = await api.post<OfficeJob>("/jobs", isPrivate ? { ...f, serial: "", balance: "", allowDuplicate } : { ...f, allowDuplicate });
+      if (isInv) return api.patch<OfficeJob>(`/jobs/${job.id}`, { scheduledDate: day, driverId });
+      return job;
+    },
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["board"] }); onClose(); },
     onError: (e) => { setErr(e); setDupe(!!(e as { body?: { duplicateOf?: string } }).body?.duplicateOf); },
   });
   return (
-    <Modal title="Add a job to the pipeline" onClose={onClose} wide>
+    <Modal title={isInv ? "Add an INV Haul to the calendar" : "Add a job to the pipeline"} onClose={onClose} wide>
       <form className="form grid2" onSubmit={(e) => { e.preventDefault(); create.mutate(false); }}>
         <label className="checkbox span2 private-toggle">
           <input type="checkbox" checked={isPrivate} onChange={(e) => setF({ ...f, jobType: e.target.checked ? "private_move" : "new" })} />
@@ -471,6 +482,18 @@ function NewJobModal({ onClose }: { onClose: () => void }) {
             <select value={f.jobType} onChange={set("jobType")}>{JOB_TYPES.filter((t) => t !== "private_move").map((t) => <option key={t} value={t}>{jobTypeLabel(t)}</option>)}</select>
           </label>
         )}
+        {isInv && (
+          <>
+            <label>Day *<input type="date" value={day} onChange={(e) => setDay(e.target.value)} required /></label>
+            <label>Driver *
+              <select value={driverId} onChange={(e) => setDriverId(e.target.value)} required>
+                <option value="">Pick a driver…</option>
+                {drivers.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              </select>
+            </label>
+            <p className="muted small span2">INV Hauls go straight on the calendar; they don't wait in the pipeline. Put the lot after a bar in the name (e.g. "Lot move | Glencoe") to place it on the map.</p>
+          </>
+        )}
         {!isPrivate && <label>Serial #<input value={f.serial} onChange={set("serial")} /></label>}
         <label>Building (size / style)<input value={f.building} onChange={set("building")} placeholder="12x24 Side Lofted" /></label>
         {!isPrivate && <label>Balance owed ($, 0 = paid)<input value={f.balance} onChange={set("balance")} inputMode="decimal" /></label>}
@@ -483,7 +506,7 @@ function NewJobModal({ onClose }: { onClose: () => void }) {
           <div className="row-end">
             <button type="button" className="btn" onClick={onClose}>Cancel</button>
             {dupe && <button type="button" className="btn" onClick={() => create.mutate(true)}>Add anyway</button>}
-            <button className="btn pri" disabled={create.isPending}>{create.isPending ? "Adding…" : "Add to pipeline"}</button>
+            <button className="btn pri" disabled={create.isPending}>{create.isPending ? "Adding…" : isInv ? "Put on the calendar" : "Add to pipeline"}</button>
           </div>
         </div>
       </form>

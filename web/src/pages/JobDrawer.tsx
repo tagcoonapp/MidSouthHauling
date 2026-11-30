@@ -124,9 +124,11 @@ export function JobDrawer({ id, me, drivers, onClose }: { id: string; me: Me; dr
                       </select>
                     </label>
                     {field("scheduledTime", "Time")}
-                    <div style={{ alignSelf: "end" }}>
-                      <button className="btn small" onClick={() => patch.mutate({ scheduledDate: null })}>Move back to pipeline (clears driver)</button>
-                    </div>
+                    {job.jobType !== "inv_haul" && (
+                      <div style={{ alignSelf: "end" }}>
+                        <button className="btn small" onClick={() => patch.mutate({ scheduledDate: null })}>Move back to pipeline (clears driver)</button>
+                      </div>
+                    )}
                   </div>
                 )}
               </section>

@@ -7,7 +7,7 @@ import { api } from "../api";
 import { ErrorText, JobTypePill } from "../components/bits";
 import { money, addressLine } from "../util";
 
-type PreviewRow = ImportRow & { status: "new" | "update" | "exists" | "duplicate_in_list"; reason: string };
+type PreviewRow = ImportRow & { status: "new" | "update" | "exists" | "duplicate_in_list" | "skipped"; reason: string };
 interface MissingJob { id: string; customerName: string; jobType: JobType; stage: string; scheduledDate: string | null; serial: string; createdAt: string }
 interface ImportResult { rows: PreviewRow[]; bad: { entry: string; reason: string }[]; newCount?: number; updateCount?: number; added?: number; updated?: number; skipped?: number; missing?: MissingJob[]; cleared?: number }
 
