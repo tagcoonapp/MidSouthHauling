@@ -73,6 +73,10 @@ export function legFor(job: RouteJob, lots: Lot[]): Leg | null {
 
 export interface DayPlan {
   legs: Leg[];
+  /** Total days the jobs have waited (older contracts first). */
+  ageDays?: number;
+  /** What the plan was ranked by: miles minus credit for older contracts. */
+  score?: number;
   /** Total estimated road miles, home to home. */
   miles: number;
   /** Miles hauling a building (counted inside miles). */
@@ -104,20 +108,32 @@ function* combos<T>(items: T[], k: number, start = 0, acc: T[] = []): Generator<
   for (let i = start; i < items.length; i++) yield* combos(items, k, i + 1, [...acc, items[i]!]);
 }
 
+/** Whole days since the job was added. */
+export function jobAgeDays(j: RouteJob, now = Date.now()): number {
+  return j.createdAt ? Math.max(0, Math.floor((now - Date.parse(j.createdAt)) / 86_400_000)) : 0;
+}
+
 /**
- * The best days for a driver: every set of `stops` jobs (from the closest candidates), each in its best order,
- * ranked by miles per job so a 3-stop day isn't punished for doing more work. Returns the top `limit` plans.
+ * How much a day of waiting is worth, in miles. Balanced: a job that's waited 20 days more than another
+ * is worth about 60 extra miles of driving. "fuel" ignores age; "oldest" leans hard on it.
  */
-export function suggestDay(home: Pt, jobs: RouteJob[], lots: Lot[], stops: number, limit = 3, candidates = 18): DayPlan[] {
+export const AGE_WEIGHT = { fuel: 0, balanced: 3, oldest: 10 } as const;
+export type SuggestPriority = keyof typeof AGE_WEIGHT;
+
+/**
+ * The best days for a driver: every set of `stops` jobs (from the candidates), each in its shortest order,
+ * ranked by miles minus credit for how long the jobs have waited. Returns the top `limit` plans.
+ */
+export function suggestDay(home: Pt, jobs: RouteJob[], lots: Lot[], stops: number, limit = 3, priority: SuggestPriority = "balanced", now = Date.now()): DayPlan[] {
   const legs = jobs.map((j) => legFor(j, lots)).filter((l): l is Leg => !!l);
-  // Only look at the jobs closest to home (keeps it instant, and far jobs never win anyway).
-  const near = legs
-    .map((l) => ({ l, d: Math.min(crowMiles(home, l.from), crowMiles(home, l.to)) }))
-    .sort((a, b) => a.d - b.d)
-    .slice(0, candidates)
-    .map((x) => x.l);
+  const dist = (l: Leg) => Math.min(crowMiles(home, l.from), crowMiles(home, l.to));
+  // Candidates: the closest jobs plus the oldest ones (so an old contract a bit farther out still gets a look).
+  const closest = [...legs].sort((a, b) => dist(a) - dist(b)).slice(0, 14);
+  const oldest = priority === "fuel" ? [] : [...legs].sort((a, b) => jobAgeDays(b.job, now) - jobAgeDays(a.job, now)).filter((l) => dist(l) < 200).slice(0, 8);
+  const near = [...new Map([...closest, ...oldest].map((l) => [l.job.id, l])).values()];
   const k = Math.min(stops, near.length);
   if (k === 0) return [];
+  const w = AGE_WEIGHT[priority];
   const best: DayPlan[] = [];
   for (const set of combos(near, k)) {
     let top: DayPlan | null = null;
@@ -125,7 +141,8 @@ export function suggestDay(home: Pt, jobs: RouteJob[], lots: Lot[], stops: numbe
       const p = planMiles(home, order);
       if (!top || p.miles < top.miles) top = p;
     }
-    best.push(top!);
+    const ageDays = set.reduce((t, l) => t + jobAgeDays(l.job, now), 0);
+    best.push({ ...top!, ageDays, score: top!.miles - w * ageDays });
   }
-  return best.sort((a, b) => a.miles - b.miles).slice(0, limit);
+  return best.sort((a, b) => a.score! - b.score!).slice(0, limit);
 }

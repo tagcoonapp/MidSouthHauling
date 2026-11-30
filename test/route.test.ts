@@ -36,6 +36,18 @@ describe("route planning", () => {
     const given = planMiles(weaver, best!.legs.map((l) => legFor(l.job, lots)!));
     expect(best!.miles).toBeLessThanOrEqual(given.miles + 1e-9);
   });
+  it("prefers older contracts when the extra driving is small, but not a long detour", () => {
+    const now = Date.parse("2026-12-01T12:00:00Z");
+    const ago = (d: number) => new Date(now - d * 86_400_000).toISOString();
+    const close = { ...job("CloseNew", 33.80, -85.80), createdAt: ago(1) };
+    const bitFarOld = { ...job("BitFarOld", 33.95, -85.75), createdAt: ago(40) };
+    const veryFarOld = { ...job("VeryFarOld", 35.9, -88.9), createdAt: ago(45) };
+    const fuel = suggestDay(weaver, [close, bitFarOld, veryFarOld], lots, 1, 3, "fuel", now)[0]!;
+    const bal = suggestDay(weaver, [close, bitFarOld, veryFarOld], lots, 1, 3, "balanced", now)[0]!;
+    expect(fuel.legs[0]!.job.id).toBe("CloseNew");
+    expect(bal.legs[0]!.job.id).toBe("BitFarOld");
+    expect(bal.legs[0]!.job.id).not.toBe("VeryFarOld");
+  });
   it("returns fewer stops when there aren't enough jobs", () => {
     expect(suggestDay(weaver, [job("Only", 33.85, -85.8)], lots, 3)[0]!.legs).toHaveLength(1);
     expect(suggestDay(weaver, [], lots, 3)).toEqual([]);

@@ -7,7 +7,7 @@ import { JobDrawer } from "./JobDrawer";
 import { JobMap } from "../components/JobMap";
 import { CALL_STATUS_LABELS, baseCustomerName, daysOnUs, mapCategory, schedulingNotesFor, type CalendarNote, type CallStatus, type Lot, type SchedulingNote } from "../../../shared/domain";
 import { NotesWarning, useSchedulingNotes } from "./SchedulingNotes";
-import { legFor, planMiles, roadMiles, suggestDay, type Leg, type Pt } from "../../../shared/route";
+import { legFor, planMiles, roadMiles, suggestDay, type Leg, type Pt, type SuggestPriority } from "../../../shared/route";
 import { copyImportInstructions } from "./Import";
 import { useNavigate } from "react-router-dom";
 import { addDays, fmtDay, jobTypeLabel, mapsUrl, money, weekStart, addressLine } from "../util";
@@ -649,10 +649,11 @@ function SuggestModal({ date, drivers, initialDriver, jobs, lots, notesOf, onClo
   const withHome = drivers.filter((d) => d.homeLat != null && d.homeLng != null);
   const [driverId, setDriverId] = useState(withHome.some((d) => d.id === initialDriver) ? initialDriver : withHome.length === 1 ? withHome[0]!.id : "");
   const [stops, setStops] = useState(3);
+  const [priority, setPriority] = useState<SuggestPriority>("balanced");
   const driver = drivers.find((d) => d.id === driverId);
   const plans = useMemo(
-    () => (driver?.homeLat != null && driver.homeLng != null ? suggestDay({ lat: driver.homeLat, lng: driver.homeLng }, jobs, lots, stops) : []),
-    [driver, jobs, lots, stops],
+    () => (driver?.homeLat != null && driver.homeLng != null ? suggestDay({ lat: driver.homeLat, lng: driver.homeLng }, jobs, lots, stops, 3, priority) : []),
+    [driver, jobs, lots, stops, priority],
   );
   const onMap = jobs.filter((j) => j.lat !== null).length;
   const mi = (n: number) => `${Math.round(n)} mi`;
@@ -676,13 +677,22 @@ function SuggestModal({ date, drivers, initialDriver, jobs, lots, notesOf, onClo
           <div className="seg small-seg">
             {[2, 3].map((n) => <button key={n} type="button" className={stops === n ? "on" : ""} onClick={() => setStops(n)}>{n}</button>)}
           </div>
-          <span className="muted small">From {onMap} pipeline job{onMap === 1 ? "" : "s"} on the map. Miles are road estimates, home to home.</span>
+          <span className="muted small" style={{ marginLeft: 8 }}>Priority:</span>
+          <div className="seg small-seg">
+            {([["fuel", "⛽ Fuel"], ["balanced", "⚖️ Balanced"], ["oldest", "⏳ Oldest first"]] as [SuggestPriority, string][]).map(([k, l]) => (
+              <button key={k} type="button" className={priority === k ? "on" : ""} onClick={() => setPriority(k)}>{l}</button>
+            ))}
+          </div>
+        </div>
+        <div className="muted small" style={{ marginTop: -4 }}>
+          {priority === "balanced" ? "Older contracts first, as long as they don't add much driving." : priority === "oldest" ? "Gets the oldest contracts out, even if it means more miles." : "Shortest drive only, regardless of age."}{" "}
+          From {onMap} pipeline job{onMap === 1 ? "" : "s"} on the map. Miles are road estimates, home to home.
         </div>
         {!driver ? <div className="muted">Pick a driver.</div> : plans.length === 0 ? <div className="muted">No pipeline jobs on the map to suggest.</div> : plans.map((p, i) => (
           <div key={i} className={`card pad suggest-plan${i === 0 ? " best" : ""}`}>
             <div className="row">
               <b>{i === 0 ? "⭐ Best: " : `Option ${i + 1}: `}{mi(p.miles)} total</b>
-              <span className="muted small">{mi(p.loadedMiles)} loaded · {mi(p.miles - p.loadedMiles)} empty · {mi(p.miles / p.legs.length)} per job</span>
+              <span className="muted small">{mi(p.loadedMiles)} loaded · {mi(p.miles - p.loadedMiles)} empty · {mi(p.miles / p.legs.length)} per job · ⏳ {Math.round((p.ageDays ?? 0) / p.legs.length)} days waiting on average</span>
             </div>
             <div className="muted small mt">🏠 Leave home ({driver.homeAddress})</div>
             <ol className="suggest-legs">
