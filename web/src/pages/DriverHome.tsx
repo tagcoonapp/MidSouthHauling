@@ -54,6 +54,12 @@ function JobCard({ job, me }: { job: DriverJob; me: Me }) {
           📍 {addressLine(job.address, job.city)}
         </a>
       ) : <div className="muted small">No address</div>}
+      {(job.address || job.city || job.phone) && job.stage === "scheduled" && (
+        <div className="card-actions" onClick={(e) => e.stopPropagation()}>
+          {(job.address || job.city) && <a className="card-act map" href={mapsUrl(job.address, job.city)} target="_blank" rel="noreferrer">📍 Directions</a>}
+          {job.phone.replace(/[^\d+]/g, "") && <a className="card-act call" href={`tel:${job.phone.replace(/[^\d+]/g, "")}`}>📞 {job.phone}</a>}
+        </div>
+      )}
       <div className="row" style={{ marginTop: 10 }}>
         <JobTypePill type={job.jobType} />
         <span className="muted small">{[job.building, job.scheduledTime].filter(Boolean).join(" · ")}</span>

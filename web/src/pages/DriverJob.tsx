@@ -99,22 +99,29 @@ export function DriverJobPage() {
       {step === "info" && (
         <>
           <TeamHaulBanner crew={job.crew} me={me?.name} big />
+          {/* The two things a driver needs most: big buttons to navigate and to call. */}
+          <div className="contact-actions">
+            {job.address || job.city ? (
+              <a className="contact-btn map" href={mapsUrl(job.address, job.city)} target="_blank" rel="noreferrer">
+                <span className="cb-icon">📍</span>
+                <span><span className="cb-main">{addressLine(job.address, job.city)}</span><span className="cb-sub">Tap for directions</span></span>
+              </a>
+            ) : <div className="contact-btn none"><span className="cb-icon">📍</span><span><span className="cb-main">No address listed</span><span className="cb-sub">Ask the office</span></span></div>}
+            {tel ? (
+              <a className="contact-btn call" href={`tel:${tel}`}>
+                <span className="cb-icon">📞</span>
+                <span><span className="cb-main">{job.phone}</span><span className="cb-sub">Tap to call the customer</span></span>
+              </a>
+            ) : <div className="contact-btn none"><span className="cb-icon">📞</span><span><span className="cb-main">No phone listed</span><span className="cb-sub">Ask the office</span></span></div>}
+          </div>
           <div className="info-list">
             <div className="info-row">
               <div className="info-label">Serial number</div>
               <div className="info-value mono">{job.serial || <span className="muted">Not listed</span>}</div>
             </div>
-            <div className="info-row">
-              <div className="info-label">Phone number</div>
-              <div className="info-value">{tel ? <a href={`tel:${tel}`}>📞 {job.phone}</a> : <span className="muted">Not listed</span>}</div>
-            </div>
             <div className={`info-row${job.collectCents ? " due" : ""}`}>
               <div className="info-label">Balance due</div>
               <div className="info-value">{usd(job.collectCents ?? 0)}{job.collectCents ? <span className="info-hint">Collect this from the customer</span> : null}</div>
-            </div>
-            <div className="info-row">
-              <div className="info-label">Address</div>
-              <div className="info-value">{job.address || job.city ? <a href={mapsUrl(job.address, job.city)} target="_blank" rel="noreferrer">📍 {addressLine(job.address, job.city)}</a> : <span className="muted">Not listed</span>}</div>
             </div>
             {job.building && (
               <div className="info-row">

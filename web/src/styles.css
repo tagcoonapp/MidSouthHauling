@@ -501,3 +501,16 @@ tr.total-row td { border-top: 2px solid var(--line); font-weight: 650; }
 .team-banner.big .tb-title { font-size: 24px; }
 .team-banner.big .tb-sub { font-size: 15px; }
 .job-card.team { border-left-width: 6px; border-color: #1d4ed8; box-shadow: 0 0 0 2px #bfdbfe; }
+/* Driver: big address + phone buttons */
+.contact-actions { display: grid; gap: 10px; margin: 0 14px 14px; }
+.contact-btn { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 12px; text-decoration: none; color: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.12); }
+.contact-btn .cb-icon { font-size: 28px; line-height: 1; }
+.contact-btn .cb-main { display: block; font-size: 20px; font-weight: 750; line-height: 1.25; }
+.contact-btn .cb-sub { display: block; font-size: 13px; opacity: .9; margin-top: 2px; }
+.contact-btn.map { background: var(--brand); }
+.contact-btn.call { background: #15803d; }
+.contact-btn.none { background: #f2f4f7; color: var(--mute); box-shadow: none; }
+.card-actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.card-act { flex: 1 1 auto; text-align: center; padding: 10px 12px; border-radius: 10px; font-weight: 700; font-size: 15px; text-decoration: none; color: #fff; white-space: nowrap; }
+.card-act.map { background: var(--brand); }
+.card-act.call { background: #15803d; }
