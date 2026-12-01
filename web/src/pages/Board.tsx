@@ -7,8 +7,9 @@ import { JobDrawer } from "./JobDrawer";
 import { JobMap } from "../components/JobMap";
 import { CALL_STATUS_LABELS, baseCustomerName, daysOnUs, mapCategory, schedulingNotesFor, type CalendarNote, type CallStatus, type Lot, type SchedulingNote } from "../../../shared/domain";
 import { NotesWarning, useSchedulingNotes } from "./SchedulingNotes";
-import { legFor, planMiles, roadMiles, suggestDay, type Leg, type Pt, type SuggestPriority } from "../../../shared/route";
-import type { RouteStop } from "../components/JobMap";
+import { legFor, planMiles, roadMiles, suggestCandidates, suggestDay, type DistFn, type Leg, type Pt, type SuggestPriority } from "../../../shared/route";
+import { useRoadDist } from "../roadDist";
+import { MAP_COLORS, type RouteStop } from "../components/JobMap";
 import { copyImportInstructions } from "./Import";
 import { useNavigate } from "react-router-dom";
 import { addDays, fmtDay, jobTypeLabel, mapsUrl, money, weekStart, addressLine } from "../util";
@@ -138,13 +139,14 @@ export function Board({ me }: { me: Me }) {
         const name = baseCustomerName(l.job.customerName);
         const two = l.from.lat !== l.to.lat || l.from.lng !== l.to.lng;
         const isRepo = l.job.jobType === "repo";
-        if (!two) stops.push({ pt: l.from, kind: "customer", n, jobId: l.job.id, label: name });
+        const color = MAP_COLORS[mapCategory(l.job.jobType, l.job.customerName)];
+        if (!two) stops.push({ pt: l.from, kind: "customer", n, jobId: l.job.id, label: name, color });
         else if (isRepo) {
-          stops.push({ pt: l.from, kind: "customer", n, jobId: l.job.id, label: `Pick up the building at ${name}` });
+          stops.push({ pt: l.from, kind: "customer", n, jobId: l.job.id, label: `Pick up the building at ${name}`, color });
           stops.push({ pt: l.to, kind: "lot", n, jobId: l.job.id, label: `Drop it at ${l.toLabel}` });
         } else {
           stops.push({ pt: l.from, kind: "lot", n, jobId: l.job.id, label: `Pick up ${name}'s building at ${l.fromLabel}` });
-          stops.push({ pt: l.to, kind: "customer", n, jobId: l.job.id, label: `Deliver to ${name}` });
+          stops.push({ pt: l.to, kind: "customer", n, jobId: l.job.id, label: `Deliver to ${name}`, color });
         }
       });
       if (home) stops.push({ pt: home, kind: "home", label: "Back home" });
@@ -730,9 +732,13 @@ function SuggestModal({ date, drivers, initialDriver, jobs, lots, notesOf, onClo
   const [stops, setStops] = useState(3);
   const [priority, setPriority] = useState<SuggestPriority>("balanced");
   const driver = drivers.find((d) => d.id === driverId);
+  const homePt = driver?.homeLat != null && driver.homeLng != null ? { lat: driver.homeLat, lng: driver.homeLng } : null;
+  // Real road miles between home and every candidate stop (one distance table).
+  const cand = useMemo(() => (homePt ? suggestCandidates(homePt, jobs, lots, priority) : []), [homePt?.lat, homePt?.lng, jobs, lots, priority]);
+  const road = useRoadDist(homePt ? [homePt, ...cand.flatMap((l) => [l.from, l.to])] : []);
   const plans = useMemo(
-    () => (driver?.homeLat != null && driver.homeLng != null ? suggestDay({ lat: driver.homeLat, lng: driver.homeLng }, jobs, lots, stops, 3, priority) : []),
-    [driver, jobs, lots, stops, priority],
+    () => (homePt ? suggestDay(homePt, jobs, lots, stops, 3, priority, Date.now(), road.dist) : []),
+    [homePt?.lat, homePt?.lng, jobs, lots, stops, priority, road.dist],
   );
   const onMap = jobs.filter((j) => j.lat !== null).length;
   const mi = (n: number) => `${Math.round(n)} mi`;
@@ -765,7 +771,7 @@ function SuggestModal({ date, drivers, initialDriver, jobs, lots, notesOf, onClo
         </div>
         <div className="muted small" style={{ marginTop: -4 }}>
           {priority === "balanced" ? "Older contracts first, as long as they don't add much driving." : priority === "oldest" ? "Gets the oldest contracts out, even if it means more miles." : "Shortest drive only, regardless of age."}{" "}
-          From {onMap} pipeline job{onMap === 1 ? "" : "s"} on the map. Miles are road estimates, home to home.
+          From {onMap} pipeline job{onMap === 1 ? "" : "s"} on the map. {road.loading ? "Getting road miles…" : road.road ? "Real road miles, home to home." : "Miles are estimates (road miles unavailable), home to home."}
         </div>
         {!driver ? <div className="muted">Pick a driver.</div> : plans.length === 0 ? <div className="muted">No pipeline jobs on the map to suggest.</div> : plans.map((p, i) => (
           <div key={i} className={`card pad suggest-plan${i === 0 ? " best" : ""}`}>
@@ -804,12 +810,12 @@ function SuggestModal({ date, drivers, initialDriver, jobs, lots, notesOf, onClo
 type DayRoute = { driverId: string; name: string; color: string; home: Pt | null; jobs: OfficeJob[]; legs: Leg[]; miles: number };
 
 /** Best order for one driver's stops (all orders up to 7 stops). */
-function bestOrder(home: Pt | null, legs: Leg[]): Leg[] {
+function bestOrder(home: Pt | null, legs: Leg[], dist: DistFn): Leg[] {
   if (legs.length < 2 || legs.length > 7) return legs;
   const start = home ?? legs[0]!.from;
-  let best = legs, bestMiles = planMiles(start, legs).miles;
+  let best = legs, bestMiles = planMiles(start, legs, dist).miles;
   const perm = (rest: Leg[], acc: Leg[]) => {
-    if (!rest.length) { const m = planMiles(start, acc).miles; if (m < bestMiles - 0.01) { bestMiles = m; best = acc; } return; }
+    if (!rest.length) { const m = planMiles(start, acc, dist).miles; if (m < bestMiles - 0.01) { bestMiles = m; best = acc; } return; }
     rest.forEach((l, i) => perm([...rest.slice(0, i), ...rest.slice(i + 1)], [...acc, l]));
   };
   perm(legs, []);
@@ -819,11 +825,12 @@ function bestOrder(home: Pt | null, legs: Leg[]): Leg[] {
 function FuelOrderModal({ date, routes, onClose, onApply }: {
   date: string; routes: DayRoute[]; lots: Lot[]; onClose: () => void; onApply: (orders: [string, number][]) => void;
 }) {
+  const road = useRoadDist(routes.flatMap((r) => [...(r.home ? [r.home] : []), ...r.legs.flatMap((l) => [l.from, l.to])]));
   const plans = routes.filter((r) => r.legs.length > 1).map((r) => {
     const start = r.home ?? r.legs[0]!.from;
-    const now = planMiles(start, r.legs).miles;
-    const order = bestOrder(r.home, r.legs);
-    const next = planMiles(start, order).miles;
+    const now = planMiles(start, r.legs, road.dist).miles;
+    const order = bestOrder(r.home, r.legs, road.dist);
+    const next = planMiles(start, order, road.dist).miles;
     return { r, order, now, next, changed: order.some((l, i) => l.job.id !== r.legs[i]!.job.id) };
   });
   const orders: [string, number][] = plans.filter((p) => p.changed).flatMap((p) => {
@@ -849,7 +856,7 @@ function FuelOrderModal({ date, routes, onClose, onApply }: {
             </ol>
           </div>
         ))}
-        <p className="muted small">Miles are road estimates, home to home. Jobs without a map location keep their place.</p>
+        <p className="muted small">{road.loading ? "Getting road miles…" : road.road ? "Real road miles, home to home." : "Miles are estimates (road miles unavailable), home to home."} Jobs without a map location keep their place.</p>
         <div className="row-end">
           <button className="btn" onClick={onClose}>Cancel</button>
           <button className="btn pri" disabled={!orders.length} onClick={() => onApply(orders)}>{orders.length ? "Use this order" : "Nothing to change"}</button>

@@ -45,3 +45,29 @@ routeRoutes.get("/", async (c) => {
     return c.json({ ok: false, error: "Road router didn't answer." });
   }
 });
+
+/**
+ * GET /api/route/table?c=lng,lat;... → { ok, miles: number[][] } road miles between every pair of points (up to 60).
+ * Used by Suggest and Fuel-efficient order to compare real road miles.
+ */
+routeRoutes.get("/table", async (c) => {
+  const pts = (c.req.query("c") ?? "").split(";").map((p) => p.split(",").map(Number)).filter((p) => p.length === 2 && p.every(Number.isFinite));
+  if (pts.length < 2 || pts.length > 60) return c.json({ ok: false, error: "Bad points." }, 400);
+  const coords = pts.map(([lng, lat]) => `${lng!.toFixed(5)},${lat!.toFixed(5)}`).join(";");
+  const cache = (caches as unknown as { default: Cache }).default;
+  const key = new Request(`https://route-cache.internal/table/${coords}`);
+  const hit = await cache.match(key).catch(() => undefined);
+  if (hit) return new Response(hit.body, { headers: { "content-type": "application/json", "cache-control": "no-store" } });
+  try {
+    const res = await fetch(`https://router.project-osrm.org/table/v1/driving/${coords}?annotations=distance`, { headers: { "user-agent": "hauling-scheduler/1.0" }, signal: AbortSignal.timeout(15_000) });
+    if (!res.ok) return c.json({ ok: false, error: `Router said ${res.status}` });
+    const d = (await res.json()) as { code: string; distances?: (number | null)[][] };
+    if (d.code !== "Ok" || !d.distances) return c.json({ ok: false, error: "No road distances." });
+    const miles = d.distances.map((row) => row.map((m) => (m === null ? null : Math.round((m / 1609.344) * 10) / 10)));
+    const body = JSON.stringify({ ok: true, miles });
+    c.executionCtx.waitUntil(cache.put(key, new Response(body, { headers: { "content-type": "application/json", "cache-control": "public, max-age=604800" } })).catch(() => {}));
+    return new Response(body, { headers: { "content-type": "application/json", "cache-control": "no-store" } });
+  } catch {
+    return c.json({ ok: false, error: "Road router didn't answer." });
+  }
+});

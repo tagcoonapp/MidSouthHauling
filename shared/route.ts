@@ -14,6 +14,19 @@ export function crowMiles(a: Pt, b: Pt): number {
 export const ROAD_FACTOR = 1.3;
 export const roadMiles = (a: Pt, b: Pt) => crowMiles(a, b) * ROAD_FACTOR;
 
+/** Miles between two points: real road miles when a road table is loaded, else the estimate above. */
+export type DistFn = (a: Pt, b: Pt) => number;
+export const ptKey = (p: Pt) => `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`;
+/** Builds a DistFn from a road distance table (miles[i][j] between points[i] and points[j]). */
+export function tableDist(points: Pt[], miles: (number | null)[][]): DistFn {
+  const idx = new Map(points.map((p, i) => [ptKey(p), i]));
+  return (a, b) => {
+    const i = idx.get(ptKey(a)), j = idx.get(ptKey(b));
+    const m = i !== undefined && j !== undefined ? miles[i]?.[j] : null;
+    return typeof m === "number" ? m : roadMiles(a, b);
+  };
+}
+
 export interface RouteJob {
   id: string;
   customerName: string;
@@ -84,15 +97,15 @@ export interface DayPlan {
 }
 
 /** Miles for doing these legs in this order, home → … → home. */
-export function planMiles(home: Pt, legs: Leg[]): DayPlan {
+export function planMiles(home: Pt, legs: Leg[], dist: DistFn = roadMiles): DayPlan {
   let miles = 0, loaded = 0, at = home;
   for (const l of legs) {
-    miles += roadMiles(at, l.from);
-    const haul = roadMiles(l.from, l.to);
+    miles += dist(at, l.from);
+    const haul = dist(l.from, l.to);
     miles += haul; loaded += haul;
     at = l.to;
   }
-  miles += roadMiles(at, home);
+  miles += dist(at, home);
   return { legs, miles, loadedMiles: loaded };
 }
 
@@ -124,13 +137,18 @@ export type SuggestPriority = keyof typeof AGE_WEIGHT;
  * The best days for a driver: every set of `stops` jobs (from the candidates), each in its shortest order,
  * ranked by miles minus credit for how long the jobs have waited. Returns the top `limit` plans.
  */
-export function suggestDay(home: Pt, jobs: RouteJob[], lots: Lot[], stops: number, limit = 3, priority: SuggestPriority = "balanced", now = Date.now()): DayPlan[] {
+/** The jobs Suggest will consider for this driver (closest plus oldest), so the road table can be fetched for them. */
+export function suggestCandidates(home: Pt, jobs: RouteJob[], lots: Lot[], priority: SuggestPriority = "balanced", now = Date.now()): Leg[] {
   const legs = jobs.map((j) => legFor(j, lots)).filter((l): l is Leg => !!l);
   const dist = (l: Leg) => Math.min(crowMiles(home, l.from), crowMiles(home, l.to));
-  // Candidates: the closest jobs plus the oldest ones (so an old contract a bit farther out still gets a look).
   const closest = [...legs].sort((a, b) => dist(a) - dist(b)).slice(0, 14);
   const oldest = priority === "fuel" ? [] : [...legs].sort((a, b) => jobAgeDays(b.job, now) - jobAgeDays(a.job, now)).filter((l) => dist(l) < 200).slice(0, 8);
-  const near = [...new Map([...closest, ...oldest].map((l) => [l.job.id, l])).values()];
+  return [...new Map([...closest, ...oldest].map((l) => [l.job.id, l])).values()];
+}
+
+export function suggestDay(home: Pt, jobs: RouteJob[], lots: Lot[], stops: number, limit = 3, priority: SuggestPriority = "balanced", now = Date.now(), roadDist: DistFn = roadMiles): DayPlan[] {
+  // Candidates: the closest jobs plus the oldest ones (so an old contract a bit farther out still gets a look).
+  const near = suggestCandidates(home, jobs, lots, priority, now);
   const k = Math.min(stops, near.length);
   if (k === 0) return [];
   const w = AGE_WEIGHT[priority];
@@ -138,7 +156,7 @@ export function suggestDay(home: Pt, jobs: RouteJob[], lots: Lot[], stops: numbe
   for (const set of combos(near, k)) {
     let top: DayPlan | null = null;
     for (const order of permutations(set)) {
-      const p = planMiles(home, order);
+      const p = planMiles(home, order, roadDist);
       if (!top || p.miles < top.miles) top = p;
     }
     const ageDays = set.reduce((t, l) => t + jobAgeDays(l.job, now), 0);

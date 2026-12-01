@@ -29,7 +29,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
  * The map grabs mouse-downs for panning (so the browser's drag-and-drop never starts), so pins use their own
  * pointer drag: a label follows the pointer and the drop goes to whatever [data-drop] element is under it.
  */
-export interface RouteStop { pt: { lat: number; lng: number }; kind: "home" | "customer" | "lot"; label: string; n?: number; jobId?: string }
+export interface RouteStop { pt: { lat: number; lng: number }; kind: "home" | "customer" | "lot"; label: string; n?: number; jobId?: string; /** Job-type color (customer stops). */ color?: string }
 export interface MapRoute { color: string; label: string; stops: RouteStop[]; miles: number }
 
 /** One color per leg of the day, so each stretch of road is easy to tell apart. */
@@ -100,7 +100,7 @@ export function JobMap({ jobs, lots = [], routes, dayLabel, onExitDay, onOpen, o
       m.setLayoutProperty("lots", "visibility", showLots ? "visible" : "none");
     };
     if (m.isStyleLoaded()) void apply();
-    else m.once("load", () => void apply());
+    else m.once("idle", () => void apply());
   }, [lots, showLots, mapReady]);
 
   // Day routes: ask the road router for each driver's route; fall back to straight lines if it can't answer.
@@ -147,7 +147,7 @@ export function JobMap({ jobs, lots = [], routes, dayLabel, onExitDay, onOpen, o
       }
     };
     if (m.isStyleLoaded()) apply();
-    else m.once("load", apply);
+    else m.once("idle", apply);
     // Fit the whole day (roads included) once they're known.
     if (drawLegs.length) {
       const b = new maplibregl.LngLatBounds();
@@ -170,7 +170,7 @@ export function JobMap({ jobs, lots = [], routes, dayLabel, onExitDay, onOpen, o
       const el = document.createElement("div");
       el.className = `stop-pin ${st.kind}`;
       if (st.kind === "home") { el.textContent = "🏠"; el.style.borderColor = r.color; }
-      else el.textContent = String(st.n);
+      else { el.textContent = String(st.n); if (st.kind === "customer" && st.color) el.style.background = st.color; }
       el.title = `${st.n ? `#${st.n} · ` : ""}${st.label}${(routes?.length ?? 0) > 1 ? ` (${r.label})` : ""}`;
       if (st.jobId) el.addEventListener("click", (e) => { e.stopPropagation(); cb.current.onOpen(st.jobId!); });
       const mk = new maplibregl.Marker({ element: el }).setLngLat([st.pt.lng, st.pt.lat]).addTo(m);
@@ -352,7 +352,7 @@ export function JobMap({ jobs, lots = [], routes, dayLabel, onExitDay, onOpen, o
                   {ls.map((l, i) => (
                     <li key={i}>
                       <span className="rs-leg" style={{ background: l.color }} title={`Leg ${i + 1}`} />
-                      <span className={`rs-num ${l.to.kind}`}>{l.to.kind === "home" ? "🏠" : l.to.n}</span>
+                      <span className={`rs-num ${l.to.kind}`} style={l.to.kind === "customer" && l.to.color ? { background: l.to.color } : undefined}>{l.to.kind === "home" ? "🏠" : l.to.n}</span>
                       <span>{l.to.label} <span className="muted small">· {Math.round(l.miles * 10) / 10} mi</span></span>
                     </li>
                   ))}
