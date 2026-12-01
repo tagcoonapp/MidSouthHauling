@@ -506,8 +506,8 @@ export function Board({ me }: { me: Me }) {
           date={assign.date}
           drivers={drivers}
           onClose={() => setAssign(null)}
-          onSave={(driverId, time) => {
-            move.mutate({ id: assign.job.id, body: { driverId, scheduledDate: assign.date, scheduledTime: time, ...(assign.sortOrder ? { sortOrder: assign.sortOrder } : {}) } });
+          onSave={(driverId, time, helperId) => {
+            move.mutate({ id: assign.job.id, body: { driverId, helperDriverId: helperId, scheduledDate: assign.date, scheduledTime: time, ...(assign.sortOrder ? { sortOrder: assign.sortOrder } : {}) } });
             assign.renumber?.();
             setAssign(null);
           }}
@@ -518,9 +518,12 @@ export function Board({ me }: { me: Me }) {
 }
 
 function AssignModal({ job, date, drivers, notes, onClose, onSave }: {
-  job: OfficeJob; date: string; notes: SchedulingNote[]; drivers: TeamMember[]; onClose: () => void; onSave: (driverId: string, time: string) => void;
+  job: OfficeJob; date: string; notes: SchedulingNote[]; drivers: TeamMember[]; onClose: () => void; onSave: (driverId: string, time: string, helperId: string | null) => void;
 }) {
-  const [driverId, setDriverId] = useState(job.stage === "scheduled" ? job.driverId ?? "" : "");
+  // Up to two drivers: the first tapped is the main driver, the second rides along (team haul).
+  const [picked, setPicked] = useState<string[]>(job.stage === "scheduled" && job.driverId ? [job.driverId, ...(job.helperDriverId ? [job.helperDriverId] : [])] : []);
+  const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length >= 2 ? [p[0]!, id] : [...p, id]));
+  const driverId = picked[0] ?? "";
   const [time, setTime] = useState(job.scheduledTime ?? "");
   return (
     <Modal title={`${job.customerName} → ${fmtDay(date)}`} onClose={onClose}>
@@ -529,16 +532,19 @@ function AssignModal({ job, date, drivers, notes, onClose, onSave }: {
         <label>Driver</label>
         <div className="driver-pick">
           {drivers.map((d) => (
-            <button key={d.id} type="button" className={`driver-chip${driverId === d.id ? " on" : ""}`} style={{ borderColor: d.color }} onClick={() => setDriverId(d.id)}>
-              <i className="dot" style={{ background: d.color }} /> {d.name}
+            <button key={d.id} type="button" className={`driver-chip${picked.includes(d.id) ? " on" : ""}`} style={{ borderColor: d.color }} onClick={() => toggle(d.id)}>
+              <i className="dot" style={{ background: d.color }} /> {d.name}{picked.length === 2 && picked[1] === d.id ? <span className="muted small"> · 2nd</span> : null}
             </button>
           ))}
           {!drivers.length && <div className="error">Add a driver on the Team page first.</div>}
         </div>
+        <p className="muted small" style={{ marginTop: -4 }}>
+          {picked.length === 2 ? `👥 Team haul: ${drivers.find((d) => d.id === picked[0])?.name} + ${drivers.find((d) => d.id === picked[1])?.name}. Either can send the photos.` : "Tap a second driver to send two on this haul."}
+        </p>
         <label>Time (optional)<input value={time} onChange={(e) => setTime(e.target.value)} placeholder="8:00 AM" /></label>
         <div className="row-end">
           <button className="btn" onClick={onClose}>Cancel</button>
-          <button className="btn pri" disabled={!driverId} onClick={() => onSave(driverId, time)}>Schedule</button>
+          <button className="btn pri" disabled={!driverId} onClick={() => onSave(driverId, time, picked[1] ?? null)}>Schedule</button>
         </div>
       </div>
     </Modal>
