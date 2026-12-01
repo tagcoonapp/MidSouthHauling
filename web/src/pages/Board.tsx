@@ -119,9 +119,11 @@ export function Board({ me }: { me: Me }) {
   const notes = board.data.notes ?? [];
   /** Each driver's jobs that day in calendar order, with the route home → stops → home. Respects the driver filter. */
   const routesFor = (d: string) => {
-    const dayJobs = scheduled.filter((j) => j.scheduledDate === d && j.driverId && (!activeFilter || j.driverId === activeFilter));
+    const dayJobs = scheduled.filter((j) => j.scheduledDate === d && j.driverId);
     const byDriver = new Map<string, OfficeJob[]>();
-    for (const j of dayJobs) byDriver.set(j.driverId!, [...(byDriver.get(j.driverId!) ?? []), j]);
+    for (const j of dayJobs) for (const id of [j.driverId!, j.helperDriverId].filter((x): x is string => !!x)) {
+      if (!activeFilter || id === activeFilter) byDriver.set(id, [...(byDriver.get(id) ?? []), j]);
+    }
     return [...byDriver.entries()].map(([driverId, js]) => {
       const sorted = [...js].sort((a, b) => a.sortOrder - b.sortOrder);
       const driver = (team.data ?? []).find((u) => u.id === driverId);
@@ -135,7 +137,7 @@ export function Board({ me }: { me: Me }) {
   };
   const itemsFor = (d: string, filtered: boolean): DayItem[] =>
     [
-      ...scheduled.filter((j) => j.scheduledDate === d && (!filtered || !activeFilter || j.driverId === activeFilter)).map((j) => ({ kind: "job" as const, id: j.id, sortOrder: j.sortOrder, job: j })),
+      ...scheduled.filter((j) => j.scheduledDate === d && (!filtered || !activeFilter || j.driverId === activeFilter || j.helperDriverId === activeFilter)).map((j) => ({ kind: "job" as const, id: j.id, sortOrder: j.sortOrder, job: j })),
       ...notes.filter((n) => n.date === d && (!filtered || !activeFilter || n.driverId === activeFilter || n.driverId === null)).map((n) => ({ kind: "note" as const, id: n.id, sortOrder: n.sortOrder, note: n })),
     ].sort((a, b) => a.sortOrder - b.sortOrder || (a.kind === b.kind ? 0 : a.kind === "job" ? -1 : 1));
   /** Turn a drop position in the (maybe driver-filtered) visible list into a position in the full day. */
@@ -395,16 +397,17 @@ export function Board({ me }: { me: Me }) {
                       <div
                         data-id={it.id}
                         className={`ev compact cat-${mapCategory(it.job.jobType, it.job.customerName)}${it.job.stage !== "scheduled" ? " done" : ""}${flash === it.id ? " flash" : ""}`}
-                        style={{ borderLeftColor: it.job.driverColor ?? "#98a2b3" }}
+                        style={{ borderLeftColor: it.job.driverColor ?? "#98a2b3", ...(it.job.helperDriverColor ? { boxShadow: `inset 4px 0 0 ${it.job.helperDriverColor}` } : {}) }}
                         draggable={canEdit && it.job.stage === "scheduled"}
                         onDragStart={(e) => { onDragStart(e, it.job); dragFromDay.current = d; (e.currentTarget as HTMLElement).classList.add("dragging"); }}
                         onDragEnd={(e) => { (e.currentTarget as HTMLElement).classList.remove("dragging"); dragFromDay.current = null; setDropAt(null); setDropTarget(null); setDragNotes(null); }}
                         onClick={() => setOpenId(it.id)}
                         onContextMenu={(e) => { if (!canEdit || it.job.stage !== "scheduled") return; e.preventDefault(); setMenu({ job: it.job, x: e.clientX, y: e.clientY }); }}
-                        title={[it.job.customerName, `${jobTypeLabel(it.job.jobType)}${it.job.scheduledTime ? ` · ${it.job.scheduledTime}` : ""}`, it.job.driverName, addressLine(it.job.address, it.job.city), it.job.stage === "scheduled" ? CALL_STATUS_LABELS[it.job.callStatus] : it.job.stage, it.job.collectCents !== null ? `Collect ${money(it.job.collectCents)}` : "", `${daysOnUs(it.job.createdAt)} days on us`].filter(Boolean).join("\n")}
+                        title={[it.job.customerName, `${jobTypeLabel(it.job.jobType)}${it.job.scheduledTime ? ` · ${it.job.scheduledTime}` : ""}`, it.job.helperDriverName ? `${it.job.driverName} + ${it.job.helperDriverName}` : it.job.driverName, addressLine(it.job.address, it.job.city), it.job.stage === "scheduled" ? CALL_STATUS_LABELS[it.job.callStatus] : it.job.stage, it.job.collectCents !== null ? `Collect ${money(it.job.collectCents)}` : "", `${daysOnUs(it.job.createdAt)} days on us`].filter(Boolean).join("\n")}
                       >
                         {it.job.stage === "scheduled" ? <i className={`dot cs-dot-${it.job.callStatus}`} /> : <span className={`stage-tag st-${it.job.stage}`}>{it.job.stage === "submitted" ? "Sub" : "✓"}</span>}
                         <b>{it.job.customerName}</b>
+                        {it.job.helperDriverName && <span className="ns-mini" title={`Team haul: ${it.job.driverName} + ${it.job.helperDriverName}`}>👥</span>}
                         {it.job.stage === "scheduled" && notesOf(it.job).length > 0 && <span className="ns-mini" title={`Scheduling note: ${notesOf(it.job).map((n) => n.text).join(" / ")}`}>🗒</span>}
                         {it.job.missingFromNetsuiteAt && <span className="ns-mini" title="Not in NetSuite's In Progress list anymore">⚠️</span>}
                         {it.job.collectCents !== null && <span className="ns-mini" title={`Collect ${money(it.job.collectCents)}`}>💵</span>}

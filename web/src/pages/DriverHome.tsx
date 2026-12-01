@@ -57,6 +57,7 @@ function JobCard({ job, me }: { job: DriverJob; me: Me }) {
         <JobTypePill type={job.jobType} />
         <span className="muted small">{[job.building, job.scheduledTime].filter(Boolean).join(" · ")}</span>
       </div>
+      {job.crew.length > 1 && <div className="crew-pill">👥 Team haul: {job.crew.join(" + ")}</div>}
       {job.collectCents !== null && job.stage === "scheduled" && (
         <div className="collect-pill">💵 Collect {(job.collectCents / 100).toLocaleString("en-US", { style: "currency", currency: "USD" })}</div>
       )}

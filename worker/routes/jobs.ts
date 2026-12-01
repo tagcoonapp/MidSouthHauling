@@ -32,7 +32,7 @@ export const jobRoutes = new Hono<AppEnv>();
 
 type C = Context<AppEnv>;
 
-const JOB_SELECT = `SELECT j.*, u.name AS driver_name, u.color AS driver_color FROM jobs j LEFT JOIN users u ON u.id = j.driver_id`;
+const JOB_SELECT = `SELECT j.*, u.name AS driver_name, u.color AS driver_color, h.name AS helper_name, h.color AS helper_color FROM jobs j LEFT JOIN users u ON u.id = j.driver_id LEFT JOIN users h ON h.id = j.helper_driver_id`;
 
 async function photosForJobs(db: D1Database, ids: string[]): Promise<PhotoRow[]> {
   if (!ids.length) return [];
@@ -66,7 +66,7 @@ function driverLogCutoffIso(): string {
 /** Can this user see this job at all? Office roles see everything; drivers only their own scheduled work, for 60 days after submitting. */
 function canSee(user: SessionUser, job: JobRow): boolean {
   if (permissionsFor(user.role).viewAllDrivers) return true;
-  if (job.driver_id !== user.id || job.stage === "pipeline") return false;
+  if ((job.driver_id !== user.id && job.helper_driver_id !== user.id) || job.stage === "pipeline") return false;
   if (job.submitted_at && job.submitted_at < driverLogCutoffIso()) return false;
   return true;
 }
@@ -75,7 +75,7 @@ function canSee(user: SessionUser, job: JobRow): boolean {
 function canWork(user: SessionUser, job: JobRow): boolean {
   if (job.stage !== "scheduled" && job.stage !== "submitted") return false;
   if (user.role === "scheduler") return true;
-  return user.role === "driver" && job.driver_id === user.id;
+  return user.role === "driver" && (job.driver_id === user.id || job.helper_driver_id === user.id);
 }
 
 async function respondJob(c: C, job: JobRow, withEvents = false) {
@@ -311,6 +311,7 @@ jobRoutes.patch("/:id", requirePermission("editSchedule"), async (c) => {
       if (!sets.some((x) => x.startsWith("driver_id"))) set("driver_id", null);
       else { const i = sets.findIndex((x) => x.startsWith("driver_id")); vals[i] = null; }
       set("scheduled_time", null);
+      set("helper_driver_id", null);
       driverId = null;
       events.push(["unscheduled", job.driver_name ? `Moved back to pipeline (unassigned from ${job.driver_name})` : "Moved back to pipeline"]);
     } else {
@@ -325,6 +326,22 @@ jobRoutes.patch("/:id", requirePermission("editSchedule"), async (c) => {
     }
   }
   const finalStage = b.scheduledDate === null ? "pipeline" : b.scheduledDate !== undefined ? "scheduled" : job.stage;
+  // Second driver on a team haul.
+  if (b.helperDriverId !== undefined && b.scheduledDate !== null) {
+    if (b.helperDriverId === null || b.helperDriverId === "") {
+      set("helper_driver_id", null);
+      if (job.helper_driver_id) events.push(["assign", `Removed second driver ${job.helper_name ?? ""}`.trim()]);
+    } else {
+      if (finalStage !== "scheduled") return c.json({ error: "Put the job on the calendar first." }, 400);
+      const h = await c.env.DB.prepare("SELECT id, name FROM users WHERE id = ? AND active = 1 AND role = 'driver'").bind(b.helperDriverId).first<{ id: string; name: string }>();
+      if (!h) return c.json({ error: "Pick a driver." }, 400);
+      if (h.id === driverId) return c.json({ error: "That's already the main driver." }, 400);
+      set("helper_driver_id", h.id);
+      if (h.id !== job.helper_driver_id) events.push(["assign", `Added ${h.name} as second driver`]);
+    }
+  }
+  // Changing the main driver to the current second driver: drop the second driver.
+  if (b.driverId && b.driverId === job.helper_driver_id && b.helperDriverId === undefined) set("helper_driver_id", null);
   if (finalStage === "scheduled" && !driverId) return c.json({ error: "Pick a driver for this day." }, 400);
   if (finalStage === "pipeline" && b.driverId) return c.json({ error: "Pick a day too. Jobs in the pipeline don't have a driver." }, 400);
   // Putting a pipeline job on the calendar needs a driver chosen in the same step.
@@ -594,7 +611,7 @@ listRoutes.get("/my/schedule", async (c) => {
   const from = isIsoDate(c.req.query("from")) ? c.req.query("from")! : today;
   const to = isIsoDate(c.req.query("to")) ? c.req.query("to")! : from;
   const { results } = await c.env.DB.prepare(
-    `${JOB_SELECT} WHERE j.driver_id = ? AND j.stage != 'pipeline' AND j.scheduled_date BETWEEN ? AND ?
+    `${JOB_SELECT} WHERE (j.driver_id = ?1 OR j.helper_driver_id = ?1) AND j.stage != 'pipeline' AND j.scheduled_date BETWEEN ?2 AND ?3
      ORDER BY j.scheduled_date, j.sort_order, j.created_at`,
   )
     .bind(user.id, from, to)
@@ -610,7 +627,7 @@ listRoutes.get("/my/schedule", async (c) => {
 listRoutes.get("/my/log", async (c) => {
   const user = c.get("user");
   const { results } = await c.env.DB.prepare(
-    `${JOB_SELECT} WHERE j.driver_id = ? AND j.stage IN ('submitted','approved') AND j.submitted_at >= ? ORDER BY j.submitted_at DESC`,
+    `${JOB_SELECT} WHERE (j.driver_id = ?1 OR j.helper_driver_id = ?1) AND j.stage IN ('submitted','approved') AND j.submitted_at >= ?2 ORDER BY j.submitted_at DESC`,
   )
     .bind(user.id, driverLogCutoffIso())
     .all<JobRow>();

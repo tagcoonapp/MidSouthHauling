@@ -73,6 +73,7 @@ export function JobDrawer({ id, me, drivers, onClose }: { id: string; me: Me; dr
                   <StagePill stage={job.stage} />
                   {job.scheduledDate && <span className="muted small">{fmtDay(job.scheduledDate)}{job.scheduledTime ? ` · ${job.scheduledTime}` : ""}</span>}
                   {job.driverName && <span className="small"><i className="dot" style={{ background: job.driverColor ?? "#999" }} /> {job.driverName}</span>}
+                  {job.helperDriverName && <span className="small"><i className="dot" style={{ background: job.helperDriverColor ?? "#999" }} /> + {job.helperDriverName}</span>}
                   {(job.address || job.city) && <a className="small drawer-dir" href={mapsUrl(job.address, job.city)} target="_blank" rel="noreferrer">📍 Directions</a>}
                 </div>
               </div>
@@ -124,6 +125,15 @@ export function JobDrawer({ id, me, drivers, onClose }: { id: string; me: Me; dr
                       </select>
                     </label>
                     {field("scheduledTime", "Time")}
+                    <label>👥 Second driver (team haul)
+                      <select value={job.helperDriverId ?? ""} onChange={(e) => patch.mutate({ helperDriverId: e.target.value || null })}>
+                        <option value="">None, one driver</option>
+                        {drivers.filter((d) => d.id !== job.driverId).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                      </select>
+                    </label>
+                    {job.helperDriverId && (
+                      <p className="muted small span2">Shows on both drivers' schedules. Either one can send the photos; once one submits, it's done for both. One expense; pay goes to {job.driverName}.</p>
+                    )}
                     {job.jobType !== "inv_haul" && (
                       <div style={{ alignSelf: "end" }}>
                         <button className="btn small" onClick={() => patch.mutate({ scheduledDate: null })}>Move back to pipeline (clears driver)</button>

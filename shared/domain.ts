@@ -253,6 +253,8 @@ export interface DriverJob {
   keptPaidTo: KeptPaidTo | null;
   /** Delivery attempt: why the building couldn't be delivered. */
   attemptReason: string;
+  /** Team haul: the names of both drivers on this job (empty when it's one driver). */
+  crew: string[];
   /** Repos: other possible addresses from a TLO search, one per line. */
   tloNotes: string;
   /** Order within the day (shared with calendar notes). */
@@ -286,6 +288,10 @@ export interface OfficeJob extends DriverJob {
   geoApprox: boolean;
   /** Set when the last full NetSuite import didn't list this open job. */
   missingFromNetsuiteAt: string | null;
+  /** Team haul: second driver on the same job. */
+  helperDriverId?: string | null;
+  helperDriverName?: string | null;
+  helperDriverColor?: string | null;
   /** Back in the pipeline because it wasn't submitted on this day. */
   missedDate?: string | null;
   events?: JobEvent[];

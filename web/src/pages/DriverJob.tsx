@@ -96,6 +96,7 @@ export function DriverJobPage() {
 
       {step === "info" && (
         <>
+          {job.crew.length > 1 && <div className="crew-pill" style={{ margin: "0 0 10px" }}>👥 Team haul: {job.crew.join(" + ")}. Either of you can send the photos.</div>}
           <div className="info-list">
             <div className="info-row">
               <div className="info-label">Serial number</div>

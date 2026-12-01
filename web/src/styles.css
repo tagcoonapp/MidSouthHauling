@@ -492,3 +492,4 @@ tr.total-row td { border-top: 2px solid var(--line); font-weight: 650; }
 .phone-hit { border-color: var(--pri) !important; box-shadow: 0 0 0 2px var(--tint); }
 .ev.flash { animation: flash 0.6s ease-in-out 4; }
 @keyframes flash { 50% { box-shadow: 0 0 0 3px var(--pri); } }
+.crew-pill { display: inline-block; margin-top: 8px; font-size: 13px; font-weight: 600; color: #1e3a8a; background: #e0e7ff; border-radius: 8px; padding: 4px 9px; }

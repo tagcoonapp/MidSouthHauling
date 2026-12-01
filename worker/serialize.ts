@@ -47,6 +47,9 @@ export interface JobRow {
   kept_paid_in_full: number | null;
   kept_paid_to?: string | null;
   attempt_reason?: string;
+  helper_driver_id?: string | null;
+  helper_name?: string | null;
+  helper_color?: string | null;
   planned_job_type?: string | null;
   pay_paid_at?: string | null;
   tlo_notes?: string;
@@ -102,6 +105,8 @@ export function toDriverJob(r: JobRow, photos: PhotoRow[]): DriverJob {
     keptPaidInFull: r.kept_paid_in_full === null || r.kept_paid_in_full === undefined ? null : !!r.kept_paid_in_full,
     keptPaidTo: isKeptPaidTo(r.kept_paid_to) ? r.kept_paid_to : null,
     attemptReason: r.attempt_reason ?? "",
+    // Team haul: both drivers' first names, so each knows who they're riding with.
+    crew: r.helper_driver_id ? [r.driver_name, r.helper_name].filter((x): x is string => !!x) : [],
     tloNotes: r.tlo_notes ?? "",
     dayOrder: r.sort_order ?? 0,
   };
@@ -125,6 +130,9 @@ export function toOfficeJob(r: JobRow, photos: PhotoRow[]): OfficeJob {
     lng: r.lng ?? null,
     geoApprox: !!r.geo_approx,
     missingFromNetsuiteAt: r.missing_from_netsuite_at ?? null,
+    helperDriverId: r.helper_driver_id ?? null,
+    helperDriverName: r.helper_name ?? null,
+    helperDriverColor: r.helper_color ?? null,
     missedDate: r.stage === "pipeline" ? r.missed_date ?? null : null,
   };
 }

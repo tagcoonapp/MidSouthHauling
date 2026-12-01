@@ -22,7 +22,7 @@ export async function rollOverMissedJobs(env: Env): Promise<number> {
       .bind(newId(), r.id, `Not submitted on ${r.scheduled_date}${r.driver ? ` (${r.driver})` : ""}: moved to ${today}`),
   ] : [
     env.DB.prepare(
-      `UPDATE jobs SET stage = 'pipeline', missed_date = scheduled_date, scheduled_date = NULL, scheduled_time = NULL, driver_id = NULL,
+      `UPDATE jobs SET stage = 'pipeline', missed_date = scheduled_date, scheduled_date = NULL, scheduled_time = NULL, driver_id = NULL, helper_driver_id = NULL,
        updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND stage = 'scheduled'`,
     ).bind(r.id),
     env.DB.prepare("INSERT INTO job_events (id, job_id, user_id, kind, detail) VALUES (?, ?, NULL, 'schedule', ?)")
