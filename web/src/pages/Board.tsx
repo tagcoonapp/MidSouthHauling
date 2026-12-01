@@ -38,6 +38,7 @@ export function Board({ me }: { me: Me }) {
   const [err, setErr] = useState<unknown>(null);
   const [menu, setMenu] = useState<{ job: OfficeJob; x: number; y: number } | null>(null);
   const [search, setSearch] = useState("");
+  const [flash, setFlash] = useState<string | null>(null);
   const [dropAt, setDropAt] = useState<{ day: string; index: number } | null>(null);
   const [driverFilter, setDriverFilter] = useState<string>(() => { try { return localStorage.getItem("driverFilter") ?? ""; } catch { return ""; } });
   const pickDriverFilter = (id: string) => { setDriverFilter(id); try { localStorage.setItem("driverFilter", id); } catch { /* private mode */ } };
@@ -57,6 +58,12 @@ export function Board({ me }: { me: Me }) {
     refetchInterval: 60_000,
   });
   const team = useTeam();
+  const searchable = useQuery({
+    queryKey: ["searchable"],
+    queryFn: () => api.get<OfficeJob[]>("/jobs/searchable"),
+    enabled: search.trim().length >= 2,
+    staleTime: 60_000,
+  });
   const lots = useQuery({ queryKey: ["lots-map"], queryFn: () => api.get<Lot[]>("/lots/map"), staleTime: 3_600_000 });
   const drivers = (team.data ?? []).filter((u) => u.role === "driver" && u.active);
   const activeFilter = driverFilter && drivers.some((d) => d.id === driverFilter) ? driverFilter : "";
@@ -86,7 +93,7 @@ export function Board({ me }: { me: Me }) {
   const [noteEdit, setNoteEdit] = useState<{ note?: CalendarNote; date: string } | null>(null);
   const move = useMutation({
     mutationFn: (v: { id: string; body: Record<string, unknown> }) => api.patch<OfficeJob>(`/jobs/${v.id}`, v.body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["board"] }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["board"] }); qc.invalidateQueries({ queryKey: ["searchable"] }); },
     onError: setErr,
   });
 
@@ -95,7 +102,19 @@ export function Board({ me }: { me: Me }) {
   // INV Hauls never sit in the pipeline; they go straight on the calendar.
   const allPipeline = pipelineRaw.filter((j) => j.jobType !== "inv_haul");
   const missingNs = [...allPipeline, ...scheduled].filter((j) => j.missingFromNetsuiteAt && j.stage !== "submitted" && j.stage !== "approved");
-  const pipeline = search.trim() ? allPipeline.filter((j) => matchesSearch(j, search)) : allPipeline;
+  const pipeline = search.trim()
+    ? allPipeline.filter((j) => matchesSearch(j, search)).sort((a, b) => searchRank(b, search) - searchRank(a, search))
+    : allPipeline;
+  // Calendar (any week) and recently finished jobs that match the same search.
+  const calHits = search.trim().length >= 2
+    ? (searchable.data ?? []).filter((j) => matchesSearch(j, search))
+        .sort((a, b) => searchRank(b, search) - searchRank(a, search) || (a.stage === "scheduled" ? 0 : 1) - (b.stage === "scheduled" ? 0 : 1) || (b.scheduledDate ?? "").localeCompare(a.scheduledDate ?? ""))
+    : [];
+  /** Open a job from the search and show its week on the calendar. */
+  const openHit = (j: OfficeJob) => {
+    if (j.scheduledDate) { setAnchor(weekStart(j.scheduledDate)); setFlash(j.id); setTimeout(() => setFlash(null), 2500); }
+    setOpenId(j.id);
+  };
   const days = Array.from({ length: 7 }, (_, i) => addDays(from, i));
   const notes = board.data.notes ?? [];
   /** Each driver's jobs that day in calendar order, with the route home → stops → home. Respects the driver filter. */
@@ -287,14 +306,38 @@ export function Board({ me }: { me: Me }) {
             )}
           </div>
           <div className="pipe-search">
-            <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, address, phone, serial, lot" aria-label="Search the pipeline" />
+            <input type="search" value={search} onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") { const first = [...calHits, ...pipeline].sort((a, b) => searchRank(b, search) - searchRank(a, search))[0]; if (first && search.trim()) openHit(first); } }}
+              placeholder="Search pipeline + calendar: name, phone (last 4), address, serial, lot" aria-label="Search the pipeline and calendar" />
           </div>
+          {search.trim().length >= 2 && (
+            <div className="search-cal">
+              <div className="muted small search-head">On the calendar & recently done {searchable.isLoading ? "(searching…)" : `(${calHits.length})`}</div>
+              {calHits.slice(0, 8).map((j) => (
+                <button key={j.id} className={`search-hit${searchRank(j, search) === 3 ? " phone-hit" : ""}`} onClick={() => openHit(j)}>
+                  <span className="row">
+                    <b>{j.customerName}</b>
+                    <JobTypePill type={j.jobType} />
+                  </span>
+                  <span className="small muted">
+                    <i className="dot" style={{ background: j.driverColor ?? "#999" }} /> {j.scheduledDate ? fmtDay(j.scheduledDate, { weekday: "short", month: "short", day: "numeric" }) : ""}{j.driverName ? ` · ${j.driverName}` : ""}
+                    {" · "}{j.stage === "scheduled" ? CALL_STATUS_LABELS[j.callStatus] : j.stage === "submitted" ? "Submitted" : "Done"}
+                    {j.phone ? ` · ${j.phone}` : ""}
+                  </span>
+                </button>
+              ))}
+              {calHits.length > 8 && <div className="muted small">…and {calHits.length - 8} more. Type more to narrow it down.</div>}
+              {!searchable.isLoading && calHits.length === 0 && <div className="muted small">Nothing on the calendar matches.</div>}
+              <div className="muted small search-head" style={{ marginTop: 8 }}>Pipeline ({pipeline.length})</div>
+            </div>
+          )}
           {pipeline.length === 0 && <div className="muted small">{search.trim() ? "No jobs match that search." : "No jobs waiting. New jobs land here."}</div>}
           {pipeline.map((j) => (
-            <div key={j.id} className="card pc" draggable={canEdit} onDragStart={(e) => onDragStart(e, j)} onDragEnd={() => setDragNotes(null)} onClick={() => setOpenId(j.id)}
+            <div key={j.id} className={`card pc${search.trim() && searchRank(j, search) === 3 ? " phone-hit" : ""}`} draggable={canEdit} onDragStart={(e) => onDragStart(e, j)} onDragEnd={() => setDragNotes(null)} onClick={() => setOpenId(j.id)}
               onContextMenu={(e) => { if (!canEdit) return; e.preventDefault(); setMenu({ job: j, x: e.clientX, y: e.clientY }); }}>
               <div className="row"><b>{j.customerName}{notesOf(j).length > 0 && <span className="sched-badge" title={notesOf(j).map((n) => n.text).join("\n")}>🗒</span>}</b><JobTypePill type={j.jobType} /></div>
               {j.missingFromNetsuiteAt && <div className="ns-tag">⚠️ Not in NetSuite</div>}
+              {search.trim() && searchRank(j, search) === 3 && <div className="small"><b>📞 {j.phone}</b></div>}
               {j.missedDate && <div className="missed-tag" title="It was on the calendar but the driver never submitted it">↩ Missed {fmtDay(j.missedDate, { month: "numeric", day: "numeric" })}{j.photos.length ? ` · ${j.photos.length} photo${j.photos.length === 1 ? "" : "s"} uploaded` : ""}</div>}
               <div className="muted">{[j.city, j.building].filter(Boolean).join(" · ")}</div>
               <div className="row" style={{ marginTop: 6 }}>
@@ -351,7 +394,7 @@ export function Board({ me }: { me: Me }) {
                     ) : (
                       <div
                         data-id={it.id}
-                        className={`ev compact cat-${mapCategory(it.job.jobType, it.job.customerName)}${it.job.stage !== "scheduled" ? " done" : ""}`}
+                        className={`ev compact cat-${mapCategory(it.job.jobType, it.job.customerName)}${it.job.stage !== "scheduled" ? " done" : ""}${flash === it.id ? " flash" : ""}`}
                         style={{ borderLeftColor: it.job.driverColor ?? "#98a2b3" }}
                         draggable={canEdit && it.job.stage === "scheduled"}
                         onDragStart={(e) => { onDragStart(e, it.job); dragFromDay.current = d; (e.currentTarget as HTMLElement).classList.add("dragging"); }}
@@ -597,6 +640,15 @@ function StatusMenu({ job, x, y, onClose, onPick, onOpen }: { job: OfficeJob; x:
 }
 
 /** Pipeline search: name (which carries the lot), address, city, phone (digits only) and serial. */
+/** Higher = better match (a phone ending in the typed digits ranks first). */
+function searchRank(j: OfficeJob, q: string): number {
+  const d = q.replace(/\D/g, "");
+  const phone = j.phone.replace(/\D/g, "");
+  if (d.length >= 4 && phone.endsWith(d)) return 3;
+  if (baseCustomerName(j.customerName).toLowerCase().startsWith(q.trim().toLowerCase())) return 2;
+  return 1;
+}
+
 export function matchesSearch(j: OfficeJob, q: string): boolean {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const text = [j.customerName, j.address, j.city, j.serial, j.building, j.tloNotes].join(" ").toLowerCase();

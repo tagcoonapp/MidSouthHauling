@@ -132,6 +132,19 @@ function parseBalance(v: unknown): number | null | undefined {
 
 // ---------- Office: board (pipeline + calendar) ----------
 
+/**
+ * Everything on the calendar (any week) plus jobs finished in the last 120 days, for the board's search box.
+ * Pipeline jobs aren't included: the board already has them.
+ */
+jobRoutes.get("/searchable", requirePermission("viewPipeline"), async (c) => {
+  const since = addDays(localToday(c.env.TIMEZONE), -120);
+  const { results } = await c.env.DB.prepare(
+    `${JOB_SELECT} WHERE j.stage = 'scheduled' OR (j.stage IN ('submitted','approved') AND COALESCE(j.scheduled_date, substr(j.created_at, 1, 10)) >= ?)
+     ORDER BY j.scheduled_date DESC LIMIT 1500`,
+  ).bind(since).all<JobRow>();
+  return c.json(results.map((j) => toOfficeJob(j, [])));
+});
+
 jobRoutes.get("/board", requirePermission("viewPipeline"), async (c) => {
   await rollOverMissedJobs(c.env);
   const today = localToday(c.env.TIMEZONE);

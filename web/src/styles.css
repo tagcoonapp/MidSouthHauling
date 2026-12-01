@@ -483,3 +483,11 @@ tr.total-row td { border-top: 2px solid var(--line); font-weight: 650; }
 .ev.cat-repo { background: #fef0f0; }
 .ev.cat-private_move { background: #f7f0fe; }
 .ev.compact .dot { box-shadow: 0 0 0 2px #fff; }
+/* Board search: calendar + pipeline */
+.search-cal { margin-bottom: 8px; }
+.search-head { text-transform: uppercase; letter-spacing: .04em; font-weight: 650; font-size: 11px; margin-bottom: 4px; }
+.search-hit { display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin-bottom: 6px; font-size: 13px; color: var(--ink); }
+.search-hit:hover { border-color: var(--pri); }
+.phone-hit { border-color: var(--pri) !important; box-shadow: 0 0 0 2px var(--tint); }
+.ev.flash { animation: flash 0.6s ease-in-out 4; }
+@keyframes flash { 50% { box-shadow: 0 0 0 3px var(--pri); } }
