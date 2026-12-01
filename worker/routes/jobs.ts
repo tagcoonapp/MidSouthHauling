@@ -151,7 +151,7 @@ jobRoutes.get("/board", requirePermission("viewPipeline"), async (c) => {
   const from = isIsoDate(c.req.query("from")) ? c.req.query("from")! : today;
   const to = isIsoDate(c.req.query("to")) ? c.req.query("to")! : addDays(from, 6);
   const [pipeline, scheduled] = await Promise.all([
-    c.env.DB.prepare(`${JOB_SELECT} WHERE j.stage = 'pipeline' ORDER BY j.sort_order, j.created_at`).all<JobRow>(),
+    c.env.DB.prepare(`${JOB_SELECT} WHERE j.stage = 'pipeline' ORDER BY j.created_at DESC, j.sort_order DESC`).all<JobRow>(),
     c.env.DB.prepare(
       `${JOB_SELECT} WHERE j.stage != 'pipeline' AND j.scheduled_date BETWEEN ? AND ? ORDER BY j.scheduled_date, j.sort_order, j.created_at`,
     )
