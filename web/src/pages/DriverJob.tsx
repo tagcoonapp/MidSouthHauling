@@ -3,7 +3,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import { DRIVER_QUESTIONS, JOB_TYPES, KEPT_PAID_TO, KEPT_PAID_TO_LABELS, PAYMENT_LABELS, PAYMENT_METHODS, missingDriverAnswers, type DriverJob, type JobType, type KeptPaidTo, type PaymentMethod } from "../../../shared/domain";
 import { api } from "../api";
-import { ErrorText, JobTypePill, PhotoGrid, StagePill } from "../components/bits";
+import { ErrorText, JobTypePill, PhotoGrid, StagePill, TeamHaulBanner } from "../components/bits";
+import { useMe } from "../App";
 import { fmtDay, jobTypeLabel, mapsUrl, addressLine } from "../util";
 
 type WorkBody = { jobType?: JobType; driverNotes?: string; reportedCustomerName?: string; miles?: number | null; lotTakenTo?: string; collected?: string | null; collectedMethod?: PaymentMethod | null; collectedRef?: string; keptPaidInFull?: boolean; keptPaidTo?: KeptPaidTo | null; attemptReason?: string };
@@ -29,6 +30,7 @@ export function DriverJobPage() {
   const { id } = useParams();
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["job", id], queryFn: () => api.get<DriverJob>(`/jobs/${id}`) });
+  const me = useMe().data;
   const lots = useQuery({ queryKey: ["lots"], queryFn: () => api.get<string[]>("/lots"), staleTime: 300_000 });
   const [a, setA] = useState<Answers>({ notes: "", name: "", miles: "", lot: "", collected: "", ref: "", reason: "" });
   // Step 1 shows the job's info; "Send expense" opens step 2 (questions, photos, notes, submit).
@@ -96,7 +98,7 @@ export function DriverJobPage() {
 
       {step === "info" && (
         <>
-          {job.crew.length > 1 && <div className="crew-pill" style={{ margin: "0 0 10px" }}>👥 Team haul: {job.crew.join(" + ")}. Either of you can send the photos.</div>}
+          <TeamHaulBanner crew={job.crew} me={me?.name} big />
           <div className="info-list">
             <div className="info-row">
               <div className="info-label">Serial number</div>

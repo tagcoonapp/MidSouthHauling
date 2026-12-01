@@ -43,6 +43,19 @@ export function ErrorText({ error }: { error: unknown }) {
   return <div className="error">{error instanceof Error ? error.message : String(error)}</div>;
 }
 
+/** Big "team haul" banner for drivers: names the other driver so they coordinate. */
+export function TeamHaulBanner({ crew, me, big }: { crew: string[]; me?: string; big?: boolean }) {
+  if (crew.length < 2) return null;
+  const others = crew.filter((n) => n !== me);
+  const partner = (others.length ? others : crew).join(" & ");
+  return (
+    <div className={`team-banner${big ? " big" : ""}`} role="note">
+      <div className="tb-title">👥 TEAM HAUL with {partner}</div>
+      <div className="tb-sub">{big ? `Call ${partner} and plan the day together before you head out. Only one of you needs to send the photos.` : `Coordinate with ${partner} before you head out.`}</div>
+    </div>
+  );
+}
+
 export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   return (
     <div className="modal-bg" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
