@@ -28,6 +28,7 @@ export async function loadPricing(db: D1Database): Promise<PricingData> {
       fuelChargeCents: s.fuelChargeCents !== undefined ? Number(s.fuelChargeCents) : DEFAULT_SETTINGS.fuelChargeCents,
       attemptedRepoCents: s.attemptedRepoCents !== undefined ? Number(s.attemptedRepoCents) : DEFAULT_SETTINGS.attemptedRepoCents,
       attemptedRepoPaidCents: s.attemptedRepoPaidCents !== undefined ? Number(s.attemptedRepoPaidCents) : DEFAULT_SETTINGS.attemptedRepoPaidCents,
+      deliveryAttemptCents: s.deliveryAttemptCents !== undefined ? Number(s.deliveryAttemptCents) : DEFAULT_SETTINGS.deliveryAttemptCents,
     },
   };
 }
@@ -73,7 +74,7 @@ export function draftForJob(job: JobRow, pricing: PricingData) {
       })
     : [];
   // Serial or type mismatches block a one-click approve; softer notes (hard to read, comments) are shown but don't.
-  const blocking = job.job_type === "inv_haul"
+  const blocking = job.job_type === "inv_haul" || job.job_type === "delivery_attempt"
     ? /doesn't match|says .* but the job|Couldn't read a serial|miles; driver entered/ // inventory hauls may have no happy sheet
     : /doesn't match|says .* but the job|No happy sheet|Couldn't read a serial|miles; driver entered/;
   for (const c of photoChecks) if (!c.ok && blocking.test(c.text)) draft.problems.push(`Photos: ${c.text}`);

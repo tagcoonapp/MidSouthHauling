@@ -405,7 +405,11 @@ jobRoutes.patch("/:id/work", requirePermission("submitJobs"), async (c) => {
     if (!isJobType(jt)) return c.json({ error: "Pick a job type." }, 400);
     sets.push("job_type = ?"); vals.push(jt);
     if (jt !== job.job_type) await logEvent(c.env.DB, job.id, user.id, "job_type", `Driver set job type → ${JOB_TYPE_LABELS[jt]}`);
+    // Remember what the job was, so a delivery attempt can go back to the pipeline as that type.
+    if (jt === "delivery_attempt" && job.job_type !== "delivery_attempt" && !job.planned_job_type) { sets.push("planned_job_type = ?"); vals.push(job.job_type); }
   }
+  const reason = str(b.attemptReason, 500);
+  if (reason !== undefined) { sets.push("attempt_reason = ?"); vals.push(reason); }
   const notes = str(b.driverNotes, 4000);
   if (notes !== undefined) { sets.push("driver_notes = ?"); vals.push(notes); }
   const rn = str(b.reportedCustomerName, 120);
@@ -482,6 +486,7 @@ jobRoutes.post("/:id/submit", requirePermission("submitJobs"), async (c) => {
     collectCents: amountToCollect(job.job_type as JobType, job.balance_cents), collectedCents: job.collected_cents, collectedMethod: job.collected_method,
     keptPaidInFull: job.kept_paid_in_full === null ? null : !!job.kept_paid_in_full,
     keptPaidTo: isKeptPaidTo(job.kept_paid_to) ? job.kept_paid_to : null,
+    attemptReason: job.attempt_reason ?? "",
   });
   if (missing.length) return c.json({ error: `Fill in: ${missing.join(", ")}.`, missing }, 400);
   await c.env.DB.prepare(
@@ -517,6 +522,28 @@ jobRoutes.post("/:id/approve", requirePermission("approveExpenses"), async (c) =
     ),
   );
   const total = draft.lines.reduce((t, l) => t + l.amountCents, 0);
+  // Delivery attempt: the building still needs delivering. Put a fresh copy back in the pipeline as its original type,
+  // keeping the original added date (days on us keeps counting) and noting why the last attempt failed.
+  if (job.job_type === "delivery_attempt") {
+    const newId_ = newId();
+    const type = job.planned_job_type && job.planned_job_type !== "delivery_attempt" ? job.planned_job_type : "new";
+    const reasonText = (job.attempt_reason || "no reason given").trim();
+    const note = `Previous delivery attempt (${job.scheduled_date ?? "earlier"}): ${reasonText}`;
+    await c.env.DB.batch([
+      c.env.DB.prepare(
+        `INSERT INTO jobs (id, customer_name, address, city, phone, serial, building, balance_cents, job_type, stage, office_notes, sort_order,
+           source, created_by, tlo_notes, moody, lat, lng, geo_status, geo_approx, created_at, reattempt_of)
+         SELECT ?, customer_name, address, city, phone, serial, building, balance_cents, ?, 'pipeline', ?,
+           (SELECT COALESCE(MAX(sort_order), 0) + 10 FROM jobs WHERE stage = 'pipeline'),
+           source, ?, tlo_notes, moody, lat, lng, geo_status, geo_approx, created_at, id
+         FROM jobs WHERE id = ?`,
+      ).bind(newId_, type, `${note}\n${job.office_notes}`.trim(), userId, job.id),
+      c.env.DB.prepare("INSERT INTO scheduling_notes (id, job_id, customer_name, text, created_by) VALUES (?, ?, ?, ?, ?)")
+        .bind(newId(), newId_, job.customer_name, note, userId),
+      c.env.DB.prepare("INSERT INTO job_events (id, job_id, user_id, kind, detail) VALUES (?, ?, ?, 'created', ?)")
+        .bind(newId(), newId_, userId, `Back in the pipeline after a delivery attempt: ${reasonText}`),
+    ]);
+  }
   await logEvent(c.env.DB, job.id, userId, "approved", recordOnly ? "Approved (recorded only, no expense)" : `Approved $${(total / 100).toFixed(2)}${draft.lines.length > 1 ? ` (${draft.lines.length} expenses)` : ""}`);
   return respondJob(c, (await getJob(c.env.DB, job.id))!, true);
 });

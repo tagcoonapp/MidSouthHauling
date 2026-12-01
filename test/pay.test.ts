@@ -95,3 +95,14 @@ describe("fuel receipt checks", () => {
     expect(receiptChecks({ amountCents: 18742, gallons: 48.2, date: "2026-11-24" }, { ...read, isFuelReceipt: false })).toHaveLength(1);
   });
 });
+
+describe("delivery attempt", () => {
+  it("pays the driver nothing", () => {
+    expect(driverPay(job("delivery_attempt"), [main(5000)], cason).cents).toBe(0);
+  });
+  it("needs a reason before it can be submitted", () => {
+    const base = { jobType: "delivery_attempt" as const, reportedCustomerName: "Jo", miles: null, lotTakenTo: "", collectCents: null, collectedCents: null, collectedMethod: null };
+    expect(missingDriverAnswers({ ...base, attemptReason: "" })).toEqual(["why the delivery didn't happen"]);
+    expect(missingDriverAnswers({ ...base, attemptReason: "Customer not home" })).toEqual([]);
+  });
+});

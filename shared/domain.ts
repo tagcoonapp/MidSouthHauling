@@ -10,7 +10,7 @@ export const ROLE_LABELS: Record<Role, string> = {
 };
 
 // The 5 pay types. Drivers pick one when they finish a job; it decides how the expense is priced.
-export const JOB_TYPES = ["new", "used", "shop_build", "inv_haul", "repo", "attempted_repo", "private_move"] as const;
+export const JOB_TYPES = ["new", "used", "shop_build", "inv_haul", "repo", "attempted_repo", "delivery_attempt", "private_move"] as const;
 export type JobType = (typeof JOB_TYPES)[number];
 
 export const JOB_TYPE_LABELS: Record<JobType, string> = {
@@ -20,17 +20,19 @@ export const JOB_TYPE_LABELS: Record<JobType, string> = {
   inv_haul: "INV Haul",
   repo: "Repo",
   attempted_repo: "Attempted Repo",
+  delivery_attempt: "Delivery Attempt",
   private_move: "Private Move",
 };
 
 /** Which follow-up questions the driver must answer for each type. */
-export const DRIVER_QUESTIONS: Record<JobType, { miles: boolean; lot: boolean; amountGiven: boolean; keptPaid: boolean }> = {
+export const DRIVER_QUESTIONS: Record<JobType, { miles: boolean; lot: boolean; amountGiven: boolean; keptPaid: boolean; attemptReason?: boolean }> = {
   new: { miles: true, lot: false, amountGiven: false, keptPaid: false },
   used: { miles: true, lot: false, amountGiven: false, keptPaid: false },
   shop_build: { miles: true, lot: false, amountGiven: false, keptPaid: false },
   inv_haul: { miles: true, lot: false, amountGiven: false, keptPaid: false },
   repo: { miles: true, lot: true, amountGiven: false, keptPaid: false },
   attempted_repo: { miles: false, lot: false, amountGiven: false, keptPaid: true },
+  delivery_attempt: { miles: false, lot: false, amountGiven: false, keptPaid: false, attemptReason: true },
   private_move: { miles: false, lot: false, amountGiven: true, keptPaid: false },
 };
 
@@ -61,16 +63,18 @@ export function missingDriverAnswers(j: {
   collectCents: number | null; collectedCents: number | null; collectedMethod: string | null;
   keptPaidInFull?: boolean | null;
   keptPaidTo?: KeptPaidTo | null;
+  attemptReason?: string;
 }): string[] {
   const q = DRIVER_QUESTIONS[j.jobType];
   const out: string[] = [];
   // Inventory hauls (lot to lot) may have no customer.
-  if (!j.reportedCustomerName.trim() && j.jobType !== "inv_haul") out.push("customer name");
+  if (!j.reportedCustomerName.trim() && j.jobType !== "inv_haul" && j.jobType !== "delivery_attempt") out.push("customer name");
   if (q.miles && (j.miles === null || !(j.miles >= 0))) out.push("miles");
   if (q.lot && !j.lotTakenTo.trim()) out.push("lot taken to");
   if (q.amountGiven && (j.collectedCents === null || j.collectedCents < 0)) out.push("how much was given");
   // Attempted repo: "customer paid to keep the building" is optional, but if ticked we need to know who got the money.
   if (q.keptPaid && j.keptPaidInFull === true && !isKeptPaidTo(j.keptPaidTo)) out.push("whether the customer paid cash to you or paid BHR");
+  if (q.attemptReason && !(j.attemptReason ?? "").trim()) out.push("why the delivery didn't happen");
   if (j.collectCents !== null) {
     if (j.collectedCents === null || j.collectedCents < 0) out.push("amount collected");
     if (!isPaymentMethod(j.collectedMethod) && !(j.collectedCents === 0)) out.push("how it was paid");
@@ -96,6 +100,7 @@ export type MapCategory = "sale" | "shop_build" | "inv_haul" | "repo" | "private
 export function mapCategory(jobType: JobType, name: string): MapCategory {
   if (jobType === "repo" || jobType === "attempted_repo") return "repo";
   if (jobType === "private_move") return "private_move";
+  if (jobType === "delivery_attempt") return "sale";
   if (jobType === "inv_haul") return "inv_haul"; // lot-to-lot: drawn as a little shed
   if (jobType === "shop_build" || isShopBuildLot(lotFromName(name))) return "shop_build";
   return "sale";
@@ -246,6 +251,8 @@ export interface DriverJob {
   /** Attempted repo: customer paid the full balance to keep the building. */
   keptPaidInFull: boolean | null;
   keptPaidTo: KeptPaidTo | null;
+  /** Delivery attempt: why the building couldn't be delivered. */
+  attemptReason: string;
   /** Repos: other possible addresses from a TLO search, one per line. */
   tloNotes: string;
   /** Order within the day (shared with calendar notes). */

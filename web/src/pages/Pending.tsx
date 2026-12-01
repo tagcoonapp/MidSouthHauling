@@ -132,6 +132,11 @@ function PendingCard({ job: j }: { job: OfficeJob }) {
       <div className="pending-body">
         <div>
           <PhotoGrid photos={j.photos} editable={false} />
+          {j.jobType === "delivery_attempt" && (
+            <div className="note-box mt"><b>Delivery attempt:</b> {j.attemptReason || <span className="muted">no reason given</span>}
+              <div className="muted small">Approving bills the attempt and puts the job back in the pipeline with this note.</div>
+            </div>
+          )}
           {j.driverNotes && <div className="note-box mt"><b>Driver notes:</b> {j.driverNotes}</div>}
           {(j.collectCents !== null || j.jobType === "private_move") && (
             <div className={`check ${j.collectCents === null || (j.collectedCents ?? 0) >= j.collectCents ? "ok" : "warn"} mt`}>

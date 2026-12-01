@@ -65,7 +65,7 @@ pricingRoutes.put("/settings", async (c) => {
   const stmts: D1PreparedStatement[] = [];
   const put = (k: string, v: string) => stmts.push(c.env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").bind(k, v));
   if (typeof b.fuelChargeOn === "boolean") put("fuelChargeOn", String(b.fuelChargeOn));
-  for (const k of ["fuelCharge", "attemptedRepo", "attemptedRepoPaid"] as const) {
+  for (const k of ["fuelCharge", "attemptedRepo", "attemptedRepoPaid", "deliveryAttempt"] as const) {
     if (b[k] !== undefined) {
       const cents = Math.round(Number(String(b[k]).replace(/[$,]/g, "")) * 100);
       if (!(cents >= 0)) return c.json({ error: "Amounts must be dollars." }, 400);

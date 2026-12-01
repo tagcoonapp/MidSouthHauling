@@ -51,6 +51,17 @@ export function serialsMatch(a: string, b: string): boolean {
   return dx.length >= 12 && dx === dy;
 }
 
+/**
+ * A cropped or half-legible serial ("05397-1232-71923") that fits a full one ("UCLC-205397-1232-071923-RAR"):
+ * every run of 3+ digits that could be read appears in the full serial's digits, and at least 8 digits were read.
+ */
+export function serialPartlyFits(partial: string, full: string): boolean {
+  const groups = partial.match(/\d{3,}/g) ?? [];
+  const digits = full.replace(/\D/g, "");
+  const readCount = groups.join("").length;
+  return digits.length >= 10 && readCount >= 8 && groups.every((g) => digits.includes(g));
+}
+
 export interface PhotoCheck {
   ok: boolean;
   text: string;
@@ -76,7 +87,10 @@ export function checkPhotoRead(
     if (against) {
       out.push(serialsMatch(buildingSerial, against)
         ? { ok: true, text: `Serial on the building (${buildingSerial}) matches ${sheetSerial ? "the happy sheet" : "the job"}.` }
-        : { ok: false, text: `Serial on the building reads ${buildingSerial}, which doesn't match ${against}.` });
+        : serialPartlyFits(buildingSerial, job.serial || against)
+          // Partly legible but consistent: not a mismatch. Pricing falls back to the contract serial.
+          ? { ok: false, text: `Serial on the building is only partly readable (${buildingSerial}). What's readable fits, so it's priced from the contract serial ${job.serial || against}.` }
+          : { ok: false, text: `Serial on the building reads ${buildingSerial}, which doesn't match ${against}.` });
     }
   } else if (read.happySheetFound) {
     out.push({ ok: false, text: "No serial plate or written serial visible on the building. Checked against the happy sheet only." });

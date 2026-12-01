@@ -12,7 +12,8 @@ export interface SerialInfo {
  * UCC-34543-1232-090356 -> style CC, 12x32. (3-digit size groups like 812 mean 8x12.)
  */
 export function parseSerial(serial: string): SerialInfo | null {
-  const m = serial.trim().toUpperCase().replace(/\s+/g, "").match(/^[A-Z]([A-Z]+)-\d+-(\d{3,4})-\d+$/);
+  // PREFIX+STYLE - number (may end in a letter, e.g. 239437E) - SIZE - date, then optional suffixes like -RAR, -RRR, -PCRR.
+  const m = serial.trim().toUpperCase().replace(/\s+/g, "").match(/^[A-Z]([A-Z]+)-\d+[A-Z]?-(\d{3,4})-\d+(?:-[A-Z0-9]+)*$/);
   if (!m) return null;
   const size = m[2]!;
   const width = Number(size.length === 4 ? size.slice(0, 2) : size.slice(0, 1));
@@ -56,9 +57,11 @@ export interface PricingSettings {
   attemptedRepoCents: number;
   /** Attempted repo where the customer paid the full balance to keep the building. */
   attemptedRepoPaidCents: number;
+  /** Delivery attempt (couldn't deliver the building). */
+  deliveryAttemptCents: number;
 }
 
-export const DEFAULT_SETTINGS: PricingSettings = { fuelChargeOn: true, fuelChargeCents: 5000, attemptedRepoCents: 5000, attemptedRepoPaidCents: 10000 };
+export const DEFAULT_SETTINGS: PricingSettings = { fuelChargeOn: true, fuelChargeCents: 5000, attemptedRepoCents: 5000, attemptedRepoPaidCents: 10000, deliveryAttemptCents: 5000 };
 
 export const PERCENT_RULES = {
   new: 5,
@@ -121,7 +124,7 @@ export interface ExpenseDraft {
 const usd = (cents: number) => (cents / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
 const pctOf = (cents: number, pct: number) => Math.round((cents * pct) / 100);
 const TYPE_WORD: Record<JobType, string> = {
-  new: "NEW", used: "USED", shop_build: "SHOP BUILD", inv_haul: "INV HAUL", repo: "REPO", attempted_repo: "ATTEMPTED REPO", private_move: "PRIVATE MOVE",
+  new: "NEW", used: "USED", shop_build: "SHOP BUILD", inv_haul: "INV HAUL", repo: "REPO", attempted_repo: "ATTEMPTED REPO", delivery_attempt: "DELIVERY ATTEMPT", private_move: "PRIVATE MOVE",
 };
 
 export function draftExpenses(input: ExpenseInput, prices: PriceRow[], repoRates: RepoRate[], settings: PricingSettings): ExpenseDraft {
@@ -132,7 +135,7 @@ export function draftExpenses(input: ExpenseInput, prices: PriceRow[], repoRates
   const needsPrice = input.jobType === "new" || input.jobType === "used" || input.jobType === "shop_build" || input.jobType === "inv_haul";
   const needsMiles = input.jobType === "shop_build" || input.jobType === "inv_haul" || input.jobType === "repo" || (input.jobType === "new" && input.moody);
 
-  const needsSerial = input.jobType !== "attempted_repo" && input.jobType !== "private_move";
+  const needsSerial = input.jobType !== "attempted_repo" && input.jobType !== "delivery_attempt" && input.jobType !== "private_move";
   if (!input.serial.trim() && needsSerial) problems.push("No serial number on this job.");
   else if (!serialInfo && needsSerial) problems.push(`Can't read style and size from serial "${input.serial}".`);
 
@@ -236,6 +239,9 @@ export function draftExpenses(input: ExpenseInput, prices: PriceRow[], repoRates
       });
       break;
     }
+    case "delivery_attempt":
+      lines.push({ kind: "main", description: memo(""), amountCents: settings.deliveryAttemptCents, basis: "Delivery attempt (couldn't deliver)" });
+      break;
     case "private_move":
       // Recorded only; private moves are never expensed through NetSuite.
       break;

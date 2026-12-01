@@ -82,3 +82,12 @@ describe("Moody and serial fallback", () => {
     expect(pricingSerial("UCC-1-1232-1", sample)).toEqual({ serial: "UCC-1-1232-1", fromPhoto: false });
   });
 });
+
+describe("partly readable serials", () => {
+  it("a cropped building serial that fits the contract isn't a mismatch", async () => {
+    const { serialPartlyFits } = await import("../shared/photo-read");
+    expect(serialPartlyFits("Plate shows 05397-1232-71923 (left edge cropped)", "UCLC-205397-1232-071923-RAR")).toBe(true);
+    expect(serialPartlyFits("05397-1232-71999", "UCLC-205397-1232-071923-RAR")).toBe(false);
+    expect(serialPartlyFits("1232", "UCLC-205397-1232-071923-RAR")).toBe(false); // too little read
+  });
+});

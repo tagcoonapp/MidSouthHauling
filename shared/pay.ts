@@ -42,6 +42,7 @@ export function driverPay(
     if (!job.keptPaidInFull) return { cents: 0, basis: "Attempted repos don't pay" };
     return { cents: pct(main, KEPT_BUILDING_DRIVER_PCT), basis: `Half of ${usd(main)} (customer paid to keep the building)` };
   }
+  if (job.jobType === "delivery_attempt") return { cents: 0, basis: "Delivery attempts don't pay" };
   return { cents: 0, basis: "Private moves aren't paid through here" };
 }
 

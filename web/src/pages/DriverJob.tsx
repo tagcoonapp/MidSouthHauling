@@ -6,12 +6,12 @@ import { api } from "../api";
 import { ErrorText, JobTypePill, PhotoGrid, StagePill } from "../components/bits";
 import { fmtDay, jobTypeLabel, mapsUrl, addressLine } from "../util";
 
-type WorkBody = { jobType?: JobType; driverNotes?: string; reportedCustomerName?: string; miles?: number | null; lotTakenTo?: string; collected?: string | null; collectedMethod?: PaymentMethod | null; collectedRef?: string; keptPaidInFull?: boolean; keptPaidTo?: KeptPaidTo | null };
+type WorkBody = { jobType?: JobType; driverNotes?: string; reportedCustomerName?: string; miles?: number | null; lotTakenTo?: string; collected?: string | null; collectedMethod?: PaymentMethod | null; collectedRef?: string; keptPaidInFull?: boolean; keptPaidTo?: KeptPaidTo | null; attemptReason?: string };
 const usd = (c: number) => (c / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
 
 /** Text fields the driver fills in. Saved when they leave the box (and before submit). */
-interface Answers { notes: string; name: string; miles: string; lot: string; collected: string; ref: string }
-const fromJob = (j: DriverJob): Answers => ({ notes: j.driverNotes, name: j.reportedCustomerName, miles: j.miles === null ? "" : String(j.miles), lot: j.lotTakenTo, collected: j.collectedCents === null ? "" : (j.collectedCents / 100).toFixed(2), ref: j.collectedRef });
+interface Answers { notes: string; name: string; miles: string; lot: string; collected: string; ref: string; reason: string }
+const fromJob = (j: DriverJob): Answers => ({ notes: j.driverNotes, name: j.reportedCustomerName, miles: j.miles === null ? "" : String(j.miles), lot: j.lotTakenTo, collected: j.collectedCents === null ? "" : (j.collectedCents / 100).toFixed(2), ref: j.collectedRef, reason: j.attemptReason ?? "" });
 
 function changes(a: Answers, saved: Answers): WorkBody {
   const body: WorkBody = {};
@@ -21,6 +21,7 @@ function changes(a: Answers, saved: Answers): WorkBody {
   if (a.lot !== saved.lot) body.lotTakenTo = a.lot;
   if (a.collected !== saved.collected) body.collected = a.collected.trim() === "" ? null : a.collected;
   if (a.ref !== saved.ref) body.collectedRef = a.ref;
+  if (a.reason !== saved.reason) body.attemptReason = a.reason;
   return body;
 }
 
@@ -29,7 +30,7 @@ export function DriverJobPage() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["job", id], queryFn: () => api.get<DriverJob>(`/jobs/${id}`) });
   const lots = useQuery({ queryKey: ["lots"], queryFn: () => api.get<string[]>("/lots"), staleTime: 300_000 });
-  const [a, setA] = useState<Answers>({ notes: "", name: "", miles: "", lot: "", collected: "", ref: "" });
+  const [a, setA] = useState<Answers>({ notes: "", name: "", miles: "", lot: "", collected: "", ref: "", reason: "" });
   // Step 1 shows the job's info; "Send expense" opens step 2 (questions, photos, notes, submit).
   const [step, setStep] = useState<"info" | "expense">("info");
   const [saved, setSaved] = useState<Answers>(a);
@@ -76,7 +77,7 @@ export function DriverJobPage() {
   const missing = missingDriverAnswers({
     jobType: job.jobType, reportedCustomerName: a.name, miles: Number.isFinite(milesNum) ? milesNum : null, lotTakenTo: a.lot,
     collectCents: job.collectCents, collectedCents: collectedNum !== null && Number.isFinite(collectedNum) ? collectedNum : null, collectedMethod: job.collectedMethod,
-    keptPaidInFull: job.keptPaidInFull, keptPaidTo: job.keptPaidTo,
+    keptPaidInFull: job.keptPaidInFull, keptPaidTo: job.keptPaidTo, attemptReason: a.reason,
   });
   const unsaved = Object.keys(changes(a, saved)).length > 0;
 
@@ -174,6 +175,15 @@ export function DriverJobPage() {
           <label htmlFor="lot">Lot taken to</label>
           <input id="lot" list="lot-list" value={a.lot} disabled={!editable} placeholder="Which lot did the building go to?" onChange={(e) => setA({ ...a, lot: e.target.value })} onBlur={save} />
           <datalist id="lot-list">{(lots.data ?? []).map((l) => <option key={l} value={l} />)}</datalist>
+        </div>
+      )}
+
+      {ask.attemptReason && (
+        <div className="field">
+          <label htmlFor="reason">Why couldn't it be delivered?</label>
+          <textarea id="reason" rows={2} value={a.reason} disabled={!editable} placeholder="e.g. Customer not home, site not ready, can't get the building in"
+            onChange={(e) => setA({ ...a, reason: e.target.value })} onBlur={save} />
+          <div className="muted small">The job goes back on the schedule with this note.</div>
         </div>
       )}
 

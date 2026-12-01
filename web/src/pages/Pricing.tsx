@@ -31,6 +31,7 @@ function Rules({ data, onSaved }: { data: PricingData; onSaved: (d: PricingData)
   const [fuel, setFuel] = useState((data.settings.fuelChargeCents / 100).toFixed(2));
   const [attempted, setAttempted] = useState((data.settings.attemptedRepoCents / 100).toFixed(2));
   const [attemptedPaid, setAttemptedPaid] = useState((data.settings.attemptedRepoPaidCents / 100).toFixed(2));
+  const [delivAttempt, setDelivAttempt] = useState(((data.settings.deliveryAttemptCents ?? 5000) / 100).toFixed(2));
   const save = useMutation({ mutationFn: (body: Record<string, unknown>) => api.put<PricingData>("/pricing/settings", body), onSuccess: onSaved });
   return (
     <section className="card pad">
@@ -53,6 +54,7 @@ function Rules({ data, onSaved }: { data: PricingData; onSaved: (d: PricingData)
           <label>Fuel charge ($)<input value={fuel} inputMode="decimal" onChange={(e) => setFuel(e.target.value)} onBlur={() => save.mutate({ fuelCharge: fuel })} /></label>
           <label>Attempted repo ($)<input value={attempted} inputMode="decimal" onChange={(e) => setAttempted(e.target.value)} onBlur={() => save.mutate({ attemptedRepo: attempted })} /></label>
           <label>Attempted, customer paid in full ($)<input value={attemptedPaid} inputMode="decimal" onChange={(e) => setAttemptedPaid(e.target.value)} onBlur={() => save.mutate({ attemptedRepoPaid: attemptedPaid })} /></label>
+          <label>Delivery attempt ($)<input value={delivAttempt} inputMode="decimal" onChange={(e) => setDelivAttempt(e.target.value)} onBlur={() => save.mutate({ deliveryAttempt: delivAttempt })} /></label>
         </div>
         <ErrorText error={save.error} />
       </div>

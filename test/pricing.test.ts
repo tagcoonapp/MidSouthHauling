@@ -148,3 +148,21 @@ describe("helpers", () => {
     expect(bad).toEqual(["nonsense line"]);
   });
 });
+
+describe("delivery attempt pricing", () => {
+  it("bills a flat $50 with no fuel line", () => {
+    const d = draft({ jobType: "delivery_attempt", serial: "" });
+    expect(d.lines.map((l) => [l.kind, l.amountCents])).toEqual([["main", 5000]]);
+    expect(d.lines[0]!.description).toContain("DELIVERY ATTEMPT");
+    expect(d.problems).toEqual([]);
+  });
+});
+
+describe("serials with suffixes", () => {
+  it("reads style and size past -RAR / -RRR / -PCRR and a letter in the number", () => {
+    expect(parseSerial("UCLC-205397-1232-071923-RAR")).toEqual({ style: "CLC", width: 12, length: 32 });
+    expect(parseSerial("ULBC-257528-1224-031125-RRR")).toEqual({ style: "LBC", width: 12, length: 24 });
+    expect(parseSerial("USUTX-229727-1024-050124-PCRR")).toEqual({ style: "SUTX", width: 10, length: 24 });
+    expect(parseSerial("USLB-239437E-1240-080624")).toEqual({ style: "SLB", width: 12, length: 40 });
+  });
+});

@@ -46,6 +46,8 @@ export interface JobRow {
   escort_cents: number | null;
   kept_paid_in_full: number | null;
   kept_paid_to?: string | null;
+  attempt_reason?: string;
+  planned_job_type?: string | null;
   pay_paid_at?: string | null;
   tlo_notes?: string;
   missing_from_netsuite_at?: string | null;
@@ -99,6 +101,7 @@ export function toDriverJob(r: JobRow, photos: PhotoRow[]): DriverJob {
     collectedRef: r.collected_ref ?? "",
     keptPaidInFull: r.kept_paid_in_full === null || r.kept_paid_in_full === undefined ? null : !!r.kept_paid_in_full,
     keptPaidTo: isKeptPaidTo(r.kept_paid_to) ? r.kept_paid_to : null,
+    attemptReason: r.attempt_reason ?? "",
     tloNotes: r.tlo_notes ?? "",
     dayOrder: r.sort_order ?? 0,
   };

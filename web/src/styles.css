@@ -84,6 +84,7 @@ textarea { resize: vertical; }
 .jt-shop_build { background: #ecfdf3; color: #065f46; }
 .jt-repo { background: #fdecec; color: #9f1d1d; }
 .jt-attempted_repo { background: #fff1e6; color: #9a3412; }
+.jt-delivery_attempt { background: #fef9c3; color: #854d0e; }
 .st-pipeline { background: #f2f4f7; color: #475467; }
 .st-scheduled { background: #eef4ff; color: #1e40af; }
 .st-submitted { background: #fef7c3; color: #854d0e; }
