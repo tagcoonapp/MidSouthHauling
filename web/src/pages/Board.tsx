@@ -8,6 +8,7 @@ import { JobMap } from "../components/JobMap";
 import { CALL_STATUS_LABELS, baseCustomerName, daysOnUs, mapCategory, schedulingNotesFor, type CalendarNote, type CallStatus, type Lot, type SchedulingNote } from "../../../shared/domain";
 import { NotesWarning, useSchedulingNotes } from "./SchedulingNotes";
 import { legFor, planMiles, roadMiles, suggestDay, type Leg, type Pt, type SuggestPriority } from "../../../shared/route";
+import type { RouteStop } from "../components/JobMap";
 import { copyImportInstructions } from "./Import";
 import { useNavigate } from "react-router-dom";
 import { addDays, fmtDay, jobTypeLabel, mapsUrl, money, weekStart, addressLine } from "../util";
@@ -129,10 +130,27 @@ export function Board({ me }: { me: Me }) {
       const driver = (team.data ?? []).find((u) => u.id === driverId);
       const home = driver?.homeLat != null && driver.homeLng != null ? { lat: driver.homeLat, lng: driver.homeLng } : null;
       const legs = sorted.map((j) => legFor(j, lots.data ?? [])).filter((l): l is Leg => !!l);
-      const pts = [...(home ? [home] : []), ...legs.flatMap((l) => [l.from, l.to]), ...(home ? [home] : [])]
-        .filter((p, i, a) => i === 0 || p.lat !== a[i - 1]!.lat || p.lng !== a[i - 1]!.lng);
+      // Stops in driving order: home, then each job's pickup and drop (numbered by job), then home again.
+      const stops: RouteStop[] = [];
+      if (home) stops.push({ pt: home, kind: "home", label: `Leave home${driver?.homeAddress ? ` (${driver.homeAddress})` : ""}` });
+      legs.forEach((l, i) => {
+        const n = i + 1;
+        const name = baseCustomerName(l.job.customerName);
+        const two = l.from.lat !== l.to.lat || l.from.lng !== l.to.lng;
+        const isRepo = l.job.jobType === "repo";
+        if (!two) stops.push({ pt: l.from, kind: "customer", n, jobId: l.job.id, label: name });
+        else if (isRepo) {
+          stops.push({ pt: l.from, kind: "customer", n, jobId: l.job.id, label: `Pick up the building at ${name}` });
+          stops.push({ pt: l.to, kind: "lot", n, jobId: l.job.id, label: `Drop it at ${l.toLabel}` });
+        } else {
+          stops.push({ pt: l.from, kind: "lot", n, jobId: l.job.id, label: `Pick up ${name}'s building at ${l.fromLabel}` });
+          stops.push({ pt: l.to, kind: "customer", n, jobId: l.job.id, label: `Deliver to ${name}` });
+        }
+      });
+      if (home) stops.push({ pt: home, kind: "home", label: "Back home" });
+      const pts = stops.map((x) => x.pt);
       const miles = home ? planMiles(home, legs).miles : pts.slice(1).reduce((t, p, i) => t + roadMiles(pts[i]!, p), 0);
-      return { driverId, name: driver?.name ?? sorted[0]!.driverName ?? "Driver", color: driver?.color ?? sorted[0]!.driverColor ?? "#667085", home, jobs: sorted, legs, points: pts, miles };
+      return { driverId, name: driver?.name ?? sorted[0]!.driverName ?? "Driver", color: driver?.color ?? sorted[0]!.driverColor ?? "#667085", home, jobs: sorted, legs, points: pts, stops, miles };
     });
   };
   const itemsFor = (d: string, filtered: boolean): DayItem[] =>
@@ -422,9 +440,9 @@ export function Board({ me }: { me: Me }) {
         </div>
         {mapDay ? (
           <JobMap
-            jobs={routesFor(mapDay).flatMap((r) => r.jobs)}
+            jobs={[]}
             lots={lots.data ?? []}
-            routes={routesFor(mapDay).map((r) => ({ color: r.color, label: r.name, points: r.points, miles: r.miles }))}
+            routes={routesFor(mapDay).map((r) => ({ color: r.color, label: r.name, stops: r.stops, miles: r.miles }))}
             dayLabel={`Route for ${fmtDay(mapDay, { weekday: "long", month: "short", day: "numeric" })}`}
             onExitDay={() => setMapDay(null)}
             onOpen={setOpenId}

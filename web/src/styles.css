@@ -514,3 +514,17 @@ tr.total-row td { border-top: 2px solid var(--line); font-weight: 650; }
 .card-act { flex: 1 1 auto; text-align: center; padding: 10px 12px; border-radius: 10px; font-weight: 700; font-size: 15px; text-decoration: none; color: #fff; white-space: nowrap; }
 .card-act.map { background: var(--brand); }
 .card-act.call { background: #15803d; }
+/* Day route: numbered stops + list */
+.stop-pin { display: flex; align-items: center; justify-content: center; font: 800 13px/1 -apple-system, "Segoe UI", Roboto, sans-serif; color: #fff; cursor: pointer; box-shadow: 0 2px 6px rgba(0,0,0,.35); }
+.stop-pin.customer { width: 28px; height: 28px; border-radius: 50%; background: #111827; border: 3px solid #fff; font-size: 14px; }
+.stop-pin.lot { width: 22px; height: 22px; border-radius: 6px; background: #3a9b35; border: 2px solid #fff; font-size: 11px; }
+.stop-pin.home { width: 30px; height: 30px; border-radius: 50%; background: #fff; border: 3px solid; font-size: 15px; cursor: default; }
+.route-list { border-top: 1px solid var(--line); padding: 10px 14px 12px; display: grid; gap: 12px; }
+.route-head { font-size: 14px; margin-bottom: 6px; }
+.route-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.route-steps li { display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
+.rs-leg { width: 6px; align-self: stretch; min-height: 22px; border-radius: 3px; flex: none; }
+.route-steps li.home { padding-left: 14px; }
+.rs-num { flex: none; width: 24px; height: 24px; border-radius: 50%; background: #111827; color: #fff; font-weight: 800; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; }
+.rs-num.lot { border-radius: 6px; background: #3a9b35; }
+.rs-num.home, .route-steps li.home .rs-num { background: none; color: inherit; font-size: 15px; }

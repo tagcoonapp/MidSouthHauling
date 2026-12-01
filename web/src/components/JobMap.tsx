@@ -1,4 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useQueries } from "@tanstack/react-query";
+import { api } from "../api";
+import { roadMiles } from "../../../shared/route";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { CALL_STATUS_LABELS, daysOnUs, mapCategory, type Lot, type MapCategory, type OfficeJob } from "../../../shared/domain";
@@ -26,7 +29,14 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
  * The map grabs mouse-downs for panning (so the browser's drag-and-drop never starts), so pins use their own
  * pointer drag: a label follows the pointer and the drop goes to whatever [data-drop] element is under it.
  */
-export interface MapRoute { color: string; label: string; points: { lat: number; lng: number }[]; miles: number }
+export interface RouteStop { pt: { lat: number; lng: number }; kind: "home" | "customer" | "lot"; label: string; n?: number; jobId?: string }
+export interface MapRoute { color: string; label: string; stops: RouteStop[]; miles: number }
+
+/** One color per leg of the day, so each stretch of road is easy to tell apart. */
+export const LEG_COLORS = ["#2563eb", "#e11d48", "#16a34a", "#f59e0b", "#9333ea", "#0891b2", "#db2777", "#65a30d", "#ea580c", "#4f46e5"];
+
+type RoadAnswer = { ok: boolean; legs?: { miles: number; coords: [number, number][] }[] };
+interface DrawLeg { routeIdx: number; color: string; coords: [number, number][]; miles: number; road: boolean; from: RouteStop; to: RouteStop }
 
 export function JobMap({ jobs, lots = [], routes, dayLabel, onExitDay, onOpen, onPinDrop, onPinHover, big, onToggleSize }: {
   jobs: OfficeJob[];
@@ -93,35 +103,80 @@ export function JobMap({ jobs, lots = [], routes, dayLabel, onExitDay, onOpen, o
     else m.once("load", () => void apply());
   }, [lots, showLots, mapReady]);
 
-  // Day routes: straight lines between stops in each driver's color, plus a home marker.
+  // Day routes: ask the road router for each driver's route; fall back to straight lines if it can't answer.
+  const roadQs = useQueries({
+    queries: (routes ?? []).map((r) => {
+      const c = r.stops.map((x) => `${x.pt.lng.toFixed(5)},${x.pt.lat.toFixed(5)}`).join(";");
+      return { queryKey: ["road", c], queryFn: () => api.get<RoadAnswer>(`/route?c=${encodeURIComponent(c)}`).catch((): RoadAnswer => ({ ok: false })), enabled: r.stops.length > 1, staleTime: Infinity };
+    }),
+  });
+  const drawLegs: DrawLeg[] = useMemo(() => {
+    const out: DrawLeg[] = [];
+    (routes ?? []).forEach((r, ri) => {
+      const road = roadQs[ri]?.data;
+      for (let i = 0; i + 1 < r.stops.length; i++) {
+        const a = r.stops[i]!, b = r.stops[i + 1]!;
+        const rl = road?.ok ? road.legs?.[i] : undefined;
+        out.push({
+          routeIdx: ri, color: LEG_COLORS[out.length % LEG_COLORS.length]!, from: a, to: b, road: !!rl,
+          coords: rl?.coords.length ? rl.coords : [[a.pt.lng, a.pt.lat], [b.pt.lng, b.pt.lat]],
+          miles: rl ? rl.miles : roadMiles(a.pt, b.pt),
+        });
+      }
+    });
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [routes, ...roadQs.map((q) => q.data)]);
+  const stopMarkers = useRef<maplibregl.Marker[]>([]);
+
   useEffect(() => {
     const m = map.current;
     if (!m) return;
-    const lines = (routes ?? []).filter((r) => r.points.length > 1);
     const data = {
       type: "FeatureCollection" as const,
-      features: [
-        ...lines.map((r) => ({ type: "Feature" as const, geometry: { type: "LineString" as const, coordinates: r.points.map((p) => [p.lng, p.lat]) }, properties: { color: r.color } })),
-        ...lines.map((r) => ({ type: "Feature" as const, geometry: { type: "Point" as const, coordinates: [r.points[0]!.lng, r.points[0]!.lat] }, properties: { color: r.color } })),
-      ],
+      features: drawLegs.map((l) => ({ type: "Feature" as const, geometry: { type: "LineString" as const, coordinates: l.coords }, properties: { color: l.color, dashed: l.road ? 0 : 1 } })),
     };
     const apply = () => {
       const src = m.getSource("routes") as maplibregl.GeoJSONSource | undefined;
       if (src) src.setData(data);
       else {
         m.addSource("routes", { type: "geojson", data });
-        m.addLayer({ id: "routes-casing", type: "line", source: "routes", filter: ["==", ["geometry-type"], "LineString"], paint: { "line-color": "#fff", "line-width": 7, "line-opacity": 0.9 }, layout: { "line-join": "round", "line-cap": "round" } });
-        m.addLayer({ id: "routes", type: "line", source: "routes", filter: ["==", ["geometry-type"], "LineString"], paint: { "line-color": ["get", "color"], "line-width": 4, "line-dasharray": [2, 1.2] }, layout: { "line-join": "round", "line-cap": "round" } });
-        m.addLayer({ id: "routes-home", type: "circle", source: "routes", filter: ["==", ["geometry-type"], "Point"], paint: { "circle-radius": 7, "circle-color": ["get", "color"], "circle-stroke-color": "#fff", "circle-stroke-width": 3 } });
-      }
-      if (lines.length) {
-        const b = new maplibregl.LngLatBounds();
-        lines.forEach((r) => r.points.forEach((p) => b.extend([p.lng, p.lat])));
-        m.fitBounds(b, { padding: 60, maxZoom: 11, duration: 400 });
+        m.addLayer({ id: "routes-casing", type: "line", source: "routes", paint: { "line-color": "#fff", "line-width": 8, "line-opacity": 0.95 }, layout: { "line-join": "round", "line-cap": "round" } });
+        m.addLayer({ id: "routes", type: "line", source: "routes", filter: ["==", ["get", "dashed"], 0], paint: { "line-color": ["get", "color"], "line-width": 5 }, layout: { "line-join": "round", "line-cap": "round" } });
+        m.addLayer({ id: "routes-straight", type: "line", source: "routes", filter: ["==", ["get", "dashed"], 1], paint: { "line-color": ["get", "color"], "line-width": 4, "line-dasharray": [2, 1.2] }, layout: { "line-join": "round", "line-cap": "round" } });
       }
     };
     if (m.isStyleLoaded()) apply();
     else m.once("load", apply);
+    // Fit the whole day (roads included) once they're known.
+    if (drawLegs.length) {
+      const b = new maplibregl.LngLatBounds();
+      drawLegs.forEach((l) => l.coords.forEach((c) => b.extend(c)));
+      m.fitBounds(b, { padding: { top: 50, bottom: 70, left: 60, right: 60 }, maxZoom: 11, duration: 400 });
+    }
+  }, [drawLegs, mapReady]);
+
+  // Numbered stop pins: big circles at customers, small squares at lots, a house for home. Click a job's pin to open it.
+  useEffect(() => {
+    const m = map.current;
+    if (!m) return;
+    stopMarkers.current.forEach((mk) => mk.remove());
+    stopMarkers.current = [];
+    const seen = new Set<string>();
+    (routes ?? []).forEach((r) => r.stops.forEach((st) => {
+      const key = `${st.kind}:${st.n ?? ""}:${st.pt.lat},${st.pt.lng}:${r.label}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      const el = document.createElement("div");
+      el.className = `stop-pin ${st.kind}`;
+      if (st.kind === "home") { el.textContent = "🏠"; el.style.borderColor = r.color; }
+      else el.textContent = String(st.n);
+      el.title = `${st.n ? `#${st.n} · ` : ""}${st.label}${(routes?.length ?? 0) > 1 ? ` (${r.label})` : ""}`;
+      if (st.jobId) el.addEventListener("click", (e) => { e.stopPropagation(); cb.current.onOpen(st.jobId!); });
+      const mk = new maplibregl.Marker({ element: el }).setLngLat([st.pt.lng, st.pt.lat]).addTo(m);
+      mk.getElement().style.zIndex = st.kind === "customer" ? "3" : "2";
+      stopMarkers.current.push(mk);
+    }));
   }, [routes, mapReady]);
   const cb = useRef({ onOpen, onPinDrop, onPinHover });
   cb.current = { onOpen, onPinDrop, onPinHover };
@@ -272,11 +327,41 @@ export function JobMap({ jobs, lots = [], routes, dayLabel, onExitDay, onOpen, o
       </div>
       {dayLabel && (
         <div className="map-day-banner">
-          <span>🗺 <b>{dayLabel}</b>{routes?.length ? ` · ${routes.map((r) => `${r.label} ~${Math.round(r.miles)} mi`).join(" · ")}` : " · no jobs with a map location"}</span>
+          <span>🗺 <b>{dayLabel}</b>{routes?.length ? ` · ${routes.map((r, ri) => {
+            const ls = drawLegs.filter((l) => l.routeIdx === ri);
+            const road = ls.length > 0 && ls.every((l) => l.road);
+            return `${r.label} ${road ? "" : "~"}${Math.round(ls.reduce((t, l) => t + l.miles, 0))} mi`;
+          }).join(" · ")}` : " · no jobs with a map location"}</span>
           {onExitDay && <button className="btn small" onClick={onExitDay}>Back to pipeline</button>}
         </div>
       )}
       <div ref={el} className="map-canvas" />
+      {dayLabel && (routes?.length ?? 0) > 0 && (
+        <div className="route-list">
+          {(routes ?? []).map((r, ri) => {
+            const ls = drawLegs.filter((l) => l.routeIdx === ri);
+            const road = ls.length > 0 && ls.every((l) => l.road);
+            const loading = roadQs[ri]?.isLoading;
+            return (
+              <div key={ri} className="route-driver">
+                <div className="route-head"><i className="dot" style={{ background: r.color }} /> <b>{r.label}</b>
+                  <span className="muted small"> · {Math.round(ls.reduce((t, l) => t + l.miles, 0))} mi {loading ? "(finding roads…)" : road ? "by road" : "straight-line estimate (road route unavailable)"}</span>
+                </div>
+                <ol className="route-steps">
+                  {r.stops[0] && <li className="home"><span className="rs-num">🏠</span><span>{r.stops[0].label}</span></li>}
+                  {ls.map((l, i) => (
+                    <li key={i}>
+                      <span className="rs-leg" style={{ background: l.color }} title={`Leg ${i + 1}`} />
+                      <span className={`rs-num ${l.to.kind}`}>{l.to.kind === "home" ? "🏠" : l.to.n}</span>
+                      <span>{l.to.label} <span className="muted small">· {Math.round(l.miles * 10) / 10} mi</span></span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </section>
   );
 }
