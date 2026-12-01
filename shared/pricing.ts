@@ -11,6 +11,9 @@ export interface SerialInfo {
  * Serial pattern: one prefix letter, the style letters, then groups. The third group is width+length.
  * UCC-34543-1232-090356 -> style CC, 12x32. (3-digit size groups like 812 mean 8x12.)
  */
+/** Style codes that mean the same building as another code on the price sheet (UCLC… is priced like ULBC…). */
+export const STYLE_ALIASES: Record<string, string> = { CLC: "LBC" };
+
 export function parseSerial(serial: string): SerialInfo | null {
   // PREFIX+STYLE - number (may end in a letter, e.g. 239437E) - SIZE - date, then optional suffixes like -RAR, -RRR, -PCRR.
   const m = serial.trim().toUpperCase().replace(/\s+/g, "").match(/^[A-Z]([A-Z]+)-\d+[A-Z]?-(\d{3,4})-\d+(?:-[A-Z0-9]+)*$/);
@@ -19,7 +22,7 @@ export function parseSerial(serial: string): SerialInfo | null {
   const width = Number(size.length === 4 ? size.slice(0, 2) : size.slice(0, 1));
   const length = Number(size.length === 4 ? size.slice(2) : size.slice(1));
   if (!width || !length) return null;
-  return { style: m[1]!, width, length };
+  return { style: STYLE_ALIASES[m[1]!] ?? m[1]!, width, length };
 }
 
 export const sizeLabel = (s: { style: string; width: number; length: number }) => `${s.style} ${s.width}x${s.length}`;

@@ -68,12 +68,17 @@ export interface PhotoCheck {
 }
 
 /** Compares what the AI read with the job and the driver's answers. */
+/** Job types that never have a signed happy sheet. */
+export const NO_HAPPY_SHEET: ReadonlySet<JobType> = new Set<JobType>(["repo", "attempted_repo", "delivery_attempt"]);
+
 export function checkPhotoRead(
   read: PhotoRead,
   job: { customerName: string; serial: string; jobType: JobType; miles: number | null; collectCents?: number | null; collectedCents?: number | null },
 ): PhotoCheck[] {
   const out: PhotoCheck[] = [];
-  if (!read.happySheetFound) out.push({ ok: false, text: "No happy sheet found in the photos." });
+  // Repos, attempted repos and delivery attempts have no happy sheet: check the building's serial only.
+  const sheetExpected = !NO_HAPPY_SHEET.has(job.jobType);
+  if (!read.happySheetFound && sheetExpected) out.push({ ok: false, text: "No happy sheet found in the photos." });
 
   const sheetSerial = read.serialOnHappySheet?.trim() || "";
   const buildingSerial = read.serialOnBuilding?.trim() || "";
@@ -92,7 +97,7 @@ export function checkPhotoRead(
           ? { ok: false, text: `Serial on the building is only partly readable (${buildingSerial}). What's readable fits, so it's priced from the contract serial ${job.serial || against}.` }
           : { ok: false, text: `Serial on the building reads ${buildingSerial}, which doesn't match ${against}.` });
     }
-  } else if (read.happySheetFound) {
+  } else if (read.happySheetFound && sheetExpected) {
     out.push({ ok: false, text: "No serial plate or written serial visible on the building. Checked against the happy sheet only." });
   }
   if (!sheetSerial && !buildingSerial) out.push({ ok: false, text: "Couldn't read a serial number in any photo." });

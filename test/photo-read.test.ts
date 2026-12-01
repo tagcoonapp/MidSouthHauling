@@ -91,3 +91,20 @@ describe("partly readable serials", () => {
     expect(serialPartlyFits("1232", "UCLC-205397-1232-071923-RAR")).toBe(false); // too little read
   });
 });
+
+describe("repos have no happy sheet", () => {
+  const read = {
+    happySheetFound: false, serialOnHappySheet: null, serialOnBuilding: "ULBC-205405-1024-071923", customerName: null, topLineRaw: null, topLineLot: null,
+    topLineJobType: null, topLineMiles: null, balanceDueOnSheet: null, noBalanceDue: null, paymentTypeOnSheet: null, sheetDate: null,
+    customerSigned: null, driverName: null, repairsOrComments: null, unclear: "",
+  } as PhotoRead;
+  it("doesn't ask for one on a repo, but still checks the building serial", () => {
+    const c = checkPhotoRead(read, { customerName: "Lillie Duncan", serial: "ULBC-205405-1024-071923", jobType: "repo", miles: 20 });
+    expect(c.some((x) => /happy sheet/i.test(x.text) && !x.ok)).toBe(false);
+    expect(c.some((x) => x.ok && /matches the job/.test(x.text))).toBe(true);
+  });
+  it("still wants one on a New delivery", () => {
+    const c = checkPhotoRead(read, { customerName: "Ann", serial: "ULBC-205405-1024-071923", jobType: "new", miles: 20 });
+    expect(c.some((x) => x.text === "No happy sheet found in the photos.")).toBe(true);
+  });
+});

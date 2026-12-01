@@ -74,9 +74,12 @@ export function draftForJob(job: JobRow, pricing: PricingData) {
       })
     : [];
   // Serial or type mismatches block a one-click approve; softer notes (hard to read, comments) are shown but don't.
-  const blocking = job.job_type === "inv_haul" || job.job_type === "delivery_attempt"
-    ? /doesn't match|says .* but the job|Couldn't read a serial|miles; driver entered/ // inventory hauls may have no happy sheet
-    : /doesn't match|says .* but the job|No happy sheet|Couldn't read a serial|miles; driver entered/;
+  // INV hauls and repos have no happy sheet; attempts often have no building to photograph either.
+  const blocking = job.job_type === "attempted_repo" || job.job_type === "delivery_attempt"
+    ? /doesn't match|says .* but the job/
+    : job.job_type === "inv_haul" || job.job_type === "repo"
+      ? /doesn't match|says .* but the job|Couldn't read a serial|miles; driver entered/
+      : /doesn't match|says .* but the job|No happy sheet|Couldn't read a serial|miles; driver entered/;
   for (const c of photoChecks) if (!c.ok && blocking.test(c.text)) draft.problems.push(`Photos: ${c.text}`);
   const due = amountToCollect(job.job_type as JobType, job.balance_cents);
   if (due !== null && job.collected_cents !== null && job.collected_cents < due) {
