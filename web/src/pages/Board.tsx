@@ -130,7 +130,9 @@ export function Board({ me }: { me: Me }) {
       const sorted = [...js].sort((a, b) => a.sortOrder - b.sortOrder);
       const driver = (team.data ?? []).find((u) => u.id === driverId);
       const home = driver?.homeLat != null && driver.homeLng != null ? { lat: driver.homeLat, lng: driver.homeLng } : null;
-      const legs = sorted.map((j) => legFor(j, lots.data ?? [])).filter((l): l is Leg => !!l);
+      const rawLegs = sorted.map((j) => legFor(j, lots.data ?? [])).filter((l): l is Leg => !!l);
+      // Fill in each repo's drop lot for this day's order (the lot that fits the next stop best).
+      const legs = rawLegs.length ? planMiles(home ?? rawLegs[0]!.from, rawLegs).legs : rawLegs;
       // Stops in driving order: home, then each job's pickup and drop (numbered by job), then home again.
       const stops: RouteStop[] = [];
       if (home) stops.push({ pt: home, kind: "home", label: `Leave home${driver?.homeAddress ? ` (${driver.homeAddress})` : ""}` });
@@ -735,7 +737,7 @@ function SuggestModal({ date, drivers, initialDriver, jobs, lots, notesOf, onClo
   const homePt = driver?.homeLat != null && driver.homeLng != null ? { lat: driver.homeLat, lng: driver.homeLng } : null;
   // Real road miles between home and every candidate stop (one distance table).
   const cand = useMemo(() => (homePt ? suggestCandidates(homePt, jobs, lots, priority) : []), [homePt?.lat, homePt?.lng, jobs, lots, priority]);
-  const road = useRoadDist(homePt ? [homePt, ...cand.flatMap((l) => [l.from, l.to])] : []);
+  const road = useRoadDist(homePt ? [homePt, ...cand.flatMap((l) => [l.from, l.to, ...(l.dropOptions ?? []).map((o) => o.pt)])] : []);
   const plans = useMemo(
     () => (homePt ? suggestDay(homePt, jobs, lots, stops, 3, priority, Date.now(), road.dist) : []),
     [homePt?.lat, homePt?.lng, jobs, lots, stops, priority, road.dist],
@@ -825,12 +827,13 @@ function bestOrder(home: Pt | null, legs: Leg[], dist: DistFn): Leg[] {
 function FuelOrderModal({ date, routes, onClose, onApply }: {
   date: string; routes: DayRoute[]; lots: Lot[]; onClose: () => void; onApply: (orders: [string, number][]) => void;
 }) {
-  const road = useRoadDist(routes.flatMap((r) => [...(r.home ? [r.home] : []), ...r.legs.flatMap((l) => [l.from, l.to])]));
+  const road = useRoadDist(routes.flatMap((r) => [...(r.home ? [r.home] : []), ...r.legs.flatMap((l) => [l.from, l.to, ...(l.dropOptions ?? []).map((o) => o.pt)])]));
   const plans = routes.filter((r) => r.legs.length > 1).map((r) => {
     const start = r.home ?? r.legs[0]!.from;
     const now = planMiles(start, r.legs, road.dist).miles;
-    const order = bestOrder(r.home, r.legs, road.dist);
-    const next = planMiles(start, order, road.dist).miles;
+    const best = planMiles(start, bestOrder(r.home, r.legs, road.dist), road.dist);
+    const order = best.legs; // repo drops filled in for the new order
+    const next = best.miles;
     return { r, order, now, next, changed: order.some((l, i) => l.job.id !== r.legs[i]!.job.id) };
   });
   const orders: [string, number][] = plans.filter((p) => p.changed).flatMap((p) => {

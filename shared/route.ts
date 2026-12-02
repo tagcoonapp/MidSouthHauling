@@ -46,6 +46,19 @@ export interface Leg {
   toLabel: string;
   /** Plain-words caveat, e.g. "pickup lot unknown". */
   note: string;
+  /** Repos: lots it could be dropped at. The plan picks the one that fits the rest of the day best. */
+  dropOptions?: { pt: Pt; label: string }[];
+}
+
+/** The lots nearest a point (with a location), closest first. */
+function nearestLots(p: Pt, lots: Lot[], n: number, maxMiles: number): Lot[] {
+  return lots
+    .filter((l) => l.lat !== null && l.lng !== null)
+    .map((l) => ({ l, d: crowMiles(p, { lat: l.lat!, lng: l.lng! }) }))
+    .filter((x) => x.d <= maxMiles)
+    .sort((a, b) => a.d - b.d)
+    .slice(0, n)
+    .map((x) => x.l);
 }
 
 const nearestLot = (p: Pt, lots: Lot[]) => {
@@ -72,10 +85,15 @@ export function legFor(job: RouteJob, lots: Lot[]): Leg | null {
         ? { job, from: lotPt, to: here, fromLabel: lot!.name, toLabel: name, note: "" }
         : { job, from: here, to: here, fromLabel: name, toLabel: name, note: "pickup lot unknown" };
     case "repo": {
-      // Pick up at the customer and take it to the closest Premier lot (a guess until the driver says).
-      const drop = nearestLot(here, lots);
+      // Pick up at the customer, drop at a lot. Which lot is the driver's call; for planning, the day's route picks
+      // whichever nearby lot adds the fewest miles toward the next stop (or home). Starts as the closest one.
+      const options = nearestLots(here, lots, 8, 75);
+      const drop = options[0] ?? nearestLot(here, lots);
       return drop
-        ? { job, from: here, to: { lat: drop.lat!, lng: drop.lng! }, fromLabel: name, toLabel: `${drop.name} (closest lot)`, note: "" }
+        ? {
+            job, from: here, to: { lat: drop.lat!, lng: drop.lng! }, fromLabel: name, toLabel: `${drop.name} (suggested, driver's choice)`, note: "",
+            dropOptions: (options.length ? options : [drop]).map((l) => ({ pt: { lat: l.lat!, lng: l.lng! }, label: `${l.name} (suggested, driver's choice)` })),
+          }
         : { job, from: here, to: here, fromLabel: name, toLabel: name, note: "drop lot unknown" };
     }
     default:
@@ -97,16 +115,33 @@ export interface DayPlan {
 }
 
 /** Miles for doing these legs in this order, home → … → home. */
+/**
+ * Miles for doing these legs in this order, home → … → home. A repo's drop lot is chosen here: the nearby lot that
+ * makes (customer → lot → next stop) shortest, where the next stop is the next job's pickup or home.
+ * The returned legs have the chosen drop filled in.
+ */
 export function planMiles(home: Pt, legs: Leg[], dist: DistFn = roadMiles): DayPlan {
   let miles = 0, loaded = 0, at = home;
-  for (const l of legs) {
-    miles += dist(at, l.from);
-    const haul = dist(l.from, l.to);
+  const out: Leg[] = [];
+  legs.forEach((l, i) => {
+    let leg = l;
+    if (l.dropOptions && l.dropOptions.length > 1) {
+      const next = legs[i + 1]?.from ?? home;
+      let best = l.dropOptions[0]!, bestCost = Infinity;
+      for (const o of l.dropOptions) {
+        const cost = dist(l.from, o.pt) + dist(o.pt, next);
+        if (cost < bestCost) { bestCost = cost; best = o; }
+      }
+      leg = { ...l, to: best.pt, toLabel: best.label };
+    }
+    miles += dist(at, leg.from);
+    const haul = dist(leg.from, leg.to);
     miles += haul; loaded += haul;
-    at = l.to;
-  }
+    at = leg.to;
+    out.push(leg);
+  });
   miles += dist(at, home);
-  return { legs, miles, loadedMiles: loaded };
+  return { legs: out, miles, loadedMiles: loaded };
 }
 
 function* permutations<T>(items: T[]): Generator<T[]> {

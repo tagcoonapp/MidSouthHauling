@@ -53,3 +53,18 @@ describe("route planning", () => {
     expect(suggestDay(weaver, [], lots, 3)).toEqual([]);
   });
 });
+
+describe("repo drop lot", () => {
+  it("drops at the lot that suits the rest of the day, not just the closest to the customer", () => {
+    const home = { lat: 34.2201, lng: -85.6072 }; // Cedar Bluff
+    const lotsHere: Lot[] = [
+      { id: "b", name: "Birmingham-ish lot", address: "", phone: "", lat: 33.70, lng: -86.75, aliases: "" },
+      { id: "g", name: "Glencoe lot", address: "", phone: "", lat: 33.9609, lng: -85.9379, aliases: "Glencoe" },
+    ];
+    // Repo customer between the two lots, slightly closer to the Birmingham one.
+    const repo: RouteJob = { id: "r", customerName: "Rita Repo", jobType: "repo", lat: 33.84, lng: -86.38 };
+    const plan = planMiles(home, [legFor(repo, lotsHere)!]);
+    expect(plan.legs[0]!.toLabel).toContain("Glencoe");
+    expect(plan.legs[0]!.toLabel).toContain("driver's choice");
+  });
+});
