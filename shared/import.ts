@@ -156,8 +156,15 @@ export function importInstructions(siteUrl: string): string {
    For EVERY job in that list, collect:
    - customerName
    - address: the FULL street address for the job (delivery address; for a repo, the customer's address), including
-     state and ZIP if shown, e.g. "670 Park Ave, Moody, AL 35004". This is required: open the job's record if the list
-     doesn't show it. Never leave the address blank when it exists anywhere on the job.
+     state and ZIP if shown, e.g. "670 Park Ave, Moody, AL 35004". This is required. Never leave the address blank when it
+     exists anywhere on the job. Where to look, in this order:
+       a. the In Progress list itself;
+       b. the job's record (address / ship-to / customer fields);
+       c. THE PAPERWORK attached to the job: open the job's attached files or documents (the contract / sales order,
+          the work order or delivery ticket, and for repos the rent-to-own agreement) and read the address printed on it:
+          the delivery / ship-to / "site" address for a sale, the customer's (lessee's) home address for a repo.
+          Open each PDF and read it; take a screenshot of it if you can't select the text. Use the full address as printed.
+     If the paperwork shows more than one address, use the delivery/site address; put the others in tloAddresses for repos.
    - city
    - phone
    - serial (the Building Inventory Number, like ULB-305353-1016-092126)
@@ -167,7 +174,8 @@ export function importInstructions(siteUrl: string): string {
    - tloAddresses (repos only): every other possible address for the customer from a TLO search or in the job's
      notes, as a list like ["12 Oak St, Fort Payne, AL", "4 Pine Rd, Rainsville, AL"]. Leave it out if there are none.
    Put only the customer's name in customerName. The site adds the lot to the name itself.
-   If the list doesn't show something, open that job's record to find it. If it truly isn't there, leave it blank.
+   If the list doesn't show something, open that job's record and its attached paperwork to find it (phone and serial are
+   usually on the contract too). If it truly isn't there, leave it blank.
 3. Open ${siteUrl}/import (I'm already signed in), paste everything into the big box as a JSON list, for example:
    [{"customerName":"William Temples","address":"670 Park Ave, Moody, AL 35004","city":"Moody","phone":"(205) 555-0100","serial":"ULB-305353-1016-092126","balance":0,"jobType":"New","lot":"Moody"},
     {"customerName":"Rex Owens","address":"77 Pine Hollow Ln, Decatur, AL 35603","city":"Decatur","phone":"(256) 555-0142","serial":"UCC-34543-1232-090356","balance":940,"jobType":"Repo","tloAddresses":["12 Oak St, Hartselle, AL 35640"]}]
