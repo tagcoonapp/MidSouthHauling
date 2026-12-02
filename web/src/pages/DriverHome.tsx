@@ -4,6 +4,7 @@ import type { CalendarNote, DriverJob, Me } from "../../../shared/domain";
 import { api } from "../api";
 import { CallPill, JobTypePill, StagePill, TeamHaulBanner } from "../components/bits";
 import { addDays, fmtDateTime, fmtDay, mapsUrl, weekStart, addressLine } from "../util";
+import { centroid, useWeather, WeatherBadge } from "../weather";
 
 type Tab = "today" | "week" | "log";
 
@@ -91,6 +92,12 @@ function ScheduleTab({ me, week }: { me: Me; week: boolean }) {
     refetchInterval: 120_000,
   });
 
+  // Weather where this driver is working each day (middle of the day's stops).
+  const dayArea = (d: string) => centroid((q.data?.jobs ?? []).filter((j) => j.scheduledDate === d && j.lat != null && j.lng != null).map((j) => ({ lat: j.lat!, lng: j.lng! })));
+  const wxDays = from ? Array.from({ length: week ? 7 : 1 }, (_, i) => addDays(from, i)) : [];
+  const wx = useWeather(wxDays.map(dayArea).filter((a): a is { lat: number; lng: number } => !!a));
+  const wxFor = (d: string) => { const a = dayArea(d); return a ? <WeatherBadge data={wx.data} areas={[a]} date={d} /> : null; };
+
   if (!q.data) return <div className="pad muted">Loading…</div>;
   const jobs = q.data.jobs;
   const notes = q.data.notes ?? [];
@@ -108,7 +115,7 @@ function ScheduleTab({ me, week }: { me: Me; week: boolean }) {
     return (
       <div>
         <div className="pad-x muted" style={{ paddingTop: 12 }}>
-          <b className="ink">{fmtDay(from!, { weekday: "long", month: "long", day: "numeric" })}</b> · {jobs.length} stop{jobs.length === 1 ? "" : "s"}
+          <b className="ink">{fmtDay(from!, { weekday: "long", month: "long", day: "numeric" })}</b> {wxFor(from!)} · {jobs.length} stop{jobs.length === 1 ? "" : "s"}
         </div>
         {jobs.length === 0 && notes.length === 0 && <div className="card empty-state">No jobs today.</div>}
         {renderItems(from!)}
@@ -132,7 +139,7 @@ function ScheduleTab({ me, week }: { me: Me; week: boolean }) {
         if (!dayJobs.length && !notes.some((n) => n.date === d)) return null;
         return (
           <section key={d}>
-            <h3 className="day-head">{fmtDay(d, { weekday: "long", month: "short", day: "numeric" })}{d === base ? " · Today" : ""}</h3>
+            <h3 className="day-head">{fmtDay(d, { weekday: "long", month: "short", day: "numeric" })}{d === base ? " · Today" : ""} {wxFor(d)}</h3>
             {renderItems(d)}
           </section>
         );

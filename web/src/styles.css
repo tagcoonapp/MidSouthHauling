@@ -528,3 +528,17 @@ tr.total-row td { border-top: 2px solid var(--line); font-weight: 650; }
 .rs-num { flex: none; width: 24px; height: 24px; border-radius: 50%; background: #111827; color: #fff; font-weight: 800; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; }
 .rs-num.lot { border-radius: 6px; background: #3a9b35; }
 .rs-num.home, .route-steps li.home .rs-num { background: none; color: inherit; font-size: 15px; }
+/* Weather on day headers */
+.day-title { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.wx { display: inline-flex; align-items: center; gap: 1px; font-size: 13px; line-height: 1; padding: 1px 2px 2px; border-radius: 3px; cursor: default; text-transform: none; letter-spacing: 0; }
+.wx-pop { font-size: 10px; font-weight: 700; color: #1d4ed8; }
+.day h3 { gap: 4px; }
+.day h3 .day-title { min-width: 0; overflow: hidden; gap: 3px; }
+.day h3 .wx { font-size: 12px; }
+.day h3 .wx-pop { font-size: 9.5px; }
+.day h3 .day-menu-btn { padding: 0 2px; }
+.day h3 .day-title { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; overflow: visible; }
+.day h3 .day-wx { line-height: 1; min-height: 0; }
+.day h3 .day-wx:empty { display: none; }
+.day h3 .wx { font-size: 13px; padding: 0; }
+.day h3 .wx-pop { font-size: 10.5px; margin-left: 2px; }

@@ -106,6 +106,8 @@ export function toDriverJob(r: JobRow, photos: PhotoRow[]): DriverJob {
     keptPaidTo: isKeptPaidTo(r.kept_paid_to) ? r.kept_paid_to : null,
     attemptReason: r.attempt_reason ?? "",
     // Team haul: both drivers' first names, so each knows who they're riding with.
+    lat: r.lat ?? null,
+    lng: r.lng ?? null,
     crew: r.helper_driver_id ? [r.driver_name, r.helper_name].filter((x): x is string => !!x) : [],
     tloNotes: r.tlo_notes ?? "",
     dayOrder: r.sort_order ?? 0,

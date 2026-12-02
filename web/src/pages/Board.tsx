@@ -9,6 +9,7 @@ import { CALL_STATUS_LABELS, baseCustomerName, daysOnUs, mapCategory, scheduling
 import { NotesWarning, useSchedulingNotes } from "./SchedulingNotes";
 import { legFor, planMiles, roadMiles, suggestCandidates, suggestDay, type DistFn, type Leg, type Pt, type SuggestPriority } from "../../../shared/route";
 import { useRoadDist } from "../roadDist";
+import { centroid, useWeather, WeatherBadge, type WeatherArea } from "../weather";
 import { MAP_COLORS, type RouteStop } from "../components/JobMap";
 import { copyImportInstructions } from "./Import";
 import { useNavigate } from "react-router-dom";
@@ -93,6 +94,34 @@ export function Board({ me }: { me: Me }) {
     onError: setErr,
   });
   const [noteEdit, setNoteEdit] = useState<{ note?: CalendarNote; date: string } | null>(null);
+  // Weather: for each day, the area each driver works in (middle of their jobs), or home / the drivers' area if none.
+  const wxAreas = useMemo(() => {
+    const out: Record<string, WeatherArea[]> = {};
+    const sched = board.data?.scheduled ?? [];
+    const teamList = (team.data ?? []).filter((u) => u.role === "driver" && u.active);
+    const homes = teamList.filter((u) => u.homeLat != null && u.homeLng != null).map((u) => ({ lat: u.homeLat!, lng: u.homeLng! }));
+    const base = centroid(homes) ?? { lat: 34.0, lng: -86.0 };
+    if (!from) return out;
+    for (let i = 0; i < 7; i++) {
+      const d = addDays(from, i);
+      const list: WeatherArea[] = [];
+      for (const u of teamList) {
+        if (driverFilter && u.id !== driverFilter) continue;
+        const pts = sched.filter((j) => j.scheduledDate === d && (j.driverId === u.id || j.helperDriverId === u.id) && j.lat !== null && j.lng !== null).map((j) => ({ lat: j.lat!, lng: j.lng! }));
+        const c = centroid(pts);
+        if (c) list.push({ ...c, label: u.name, color: u.color });
+      }
+      if (!list.length) {
+        const f = driverFilter ? teamList.find((u) => u.id === driverFilter) : null;
+        list.push(f?.homeLat != null && f.homeLng != null ? { lat: f.homeLat, lng: f.homeLng, label: `${f.name}'s area` } : { ...base, label: "Our area" });
+      }
+      // One icon per distinct area (two drivers working the same area share it).
+      out[d] = [...new Map(list.map((a) => [`${a.lat.toFixed(1)},${a.lng.toFixed(1)}`, a])).values()].slice(0, 3);
+    }
+    return out;
+  }, [board.data, team.data, from, driverFilter]);
+  const wx = useWeather(Object.values(wxAreas).flat());
+
   const move = useMutation({
     mutationFn: (v: { id: string; body: Record<string, unknown> }) => api.patch<OfficeJob>(`/jobs/${v.id}`, v.body),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["board"] }); qc.invalidateQueries({ queryKey: ["searchable"] }); },
@@ -392,8 +421,11 @@ export function Board({ me }: { me: Me }) {
                       {canEdit && <button role="menuitem" onClick={() => { setDayMenu(null); setNoteEdit({ date: d }); }}>📝 Add note</button>}
                     </div>
                   )}
-                  {fmtDay(d, { weekday: "short", day: "numeric" }).toUpperCase()}
-                  <span className="row" style={{ gap: 6 }}>
+                  <span className="day-title">
+                    {fmtDay(d, { weekday: "short", day: "numeric" }).toUpperCase()}
+                    <span className="day-wx"><WeatherBadge data={wx.data} areas={wxAreas[d] ?? []} date={d} /></span>
+                  </span>
+                  <span className="row" style={{ gap: 3, flex: "none" }}>
                     {jobCount}
                     <button className="day-menu-btn" aria-label={`Options for ${fmtDay(d)}`} title="Day options" onMouseDown={(e) => e.stopPropagation()}
                       onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenuPos({ x: Math.min(r.right, window.innerWidth - 8), y: r.bottom + 4 }); setDayMenu(dayMenu === d ? null : d); }}>⋯</button>

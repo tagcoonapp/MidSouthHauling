@@ -255,6 +255,9 @@ export interface DriverJob {
   attemptReason: string;
   /** Team haul: the names of both drivers on this job (empty when it's one driver). */
   crew: string[];
+  /** Map location of the job (for the weather where they'll be). */
+  lat: number | null;
+  lng: number | null;
   /** Repos: other possible addresses from a TLO search, one per line. */
   tloNotes: string;
   /** Order within the day (shared with calendar notes). */
