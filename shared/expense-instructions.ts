@@ -2,8 +2,10 @@
 export function expenseInstructions(siteUrl: string): string {
   return `Enter Midsouth Hauling's approved expenses into NetSuite Employee Center, one job at a time.
 
-THE MOST IMPORTANT RULE: NEVER CREATE A NEW TASK (or any new record) IN NETSUITE.
-Every expense goes on the customer's EXISTING task. Only expense a job when you have found its existing NetSuite task
+THE MOST IMPORTANT RULE: NEVER CREATE A NEW TASK IN NETSUITE.
+Every expense goes on the customer's EXISTING task. The ONE thing you may create is an expense report from that matched
+task's own "Create Expense Report" button: that is the correct, approved way to put an expense on the task, so use it
+without asking. Never use any other "New" or "Create" button (no new tasks, customers, sales orders or anything else). Only expense a job when you have found its existing NetSuite task
 AND that task matches BOTH:
   - the customer's NAME, and
   - the building's SERIAL NUMBER (the Building Inventory Number, e.g. ULBC-205405-1024-071923; ignore a suffix like -RAR).
@@ -18,8 +20,9 @@ anything, and do not guess. Skip that job and tell me about it at the end.
    the task match this job. If they don't both match, stop here for this job (see the rule above) and go to the next row.
 4. TAKE A SCREENSHOT OF EACH PHOTO on the photos page, one screenshot per photo: scroll so the whole photo is on screen, then
    screenshot it. Do this every time, without being asked. These screenshots are what you attach to the expense.
-5. On that matched, existing task, add the expense line(s) exactly as shown (same memo, same amount), attach the photo
-   screenshots from step 4, and submit it the way you normally would. Do not use any "New task" or "Create" button.
+5. On that matched, existing task, click its "Create Expense Report" button (this is allowed and expected; it makes an
+   expense report linked to that task). On that report, add the expense line(s) exactly as shown (same memo, same amount),
+   attach the photo screenshots from step 4, and submit it. Do not use any other "New" or "Create" button.
 6. Once NetSuite confirms the expense was submitted, MARK THAT SAME TASK AS COMPLETE in NetSuite: on the matched task, set
    its status to "Complete" (or "Completed") and save. Only change the status of that one matched task, nothing else.
 7. Then, EVERY TIME, go back to that job's photos page and click "Mark entered in NetSuite" (or tick the job's
@@ -30,6 +33,6 @@ anything, and do not guess. Skip that job and tell me about it at the end.
 9. Repeat for the next "Not yet" row. When none are left, tell me how many you entered and marked Complete, the total, and
    list every job you skipped because you couldn't find a task matching both the name and the serial number.
 
-Never create a task, never change amounts, never mark Complete a task you didn't just expense, never check the box for a job
+Never create a task (the task's own "Create Expense Report" button is the only create button you use), never change amounts, never mark Complete a task you didn't just expense, never check the box for a job
 you didn't submit, and never untick a box that already says "Entered".`;
 }
