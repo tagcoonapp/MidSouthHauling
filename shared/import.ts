@@ -170,10 +170,16 @@ export function importInstructions(siteUrl: string): string {
    - serial (the Building Inventory Number, like ULB-305353-1016-092126)
    - balance (balance due in dollars; 0 if none)
    - jobType (one of: New, Used, Shop Build, INV Haul, Repo, Attempted Repo; use New if you can't tell)
-   - lot (the lot the building is at or coming from, e.g. Moody or Henagar; leave blank for repos)
+   - lot (the lot THIS building is at or coming from, e.g. Moody or Henagar; leave blank for repos). Read it from THIS
+     job's own record or paperwork only. NEVER copy the lot from another job, even the same customer's other building,
+     and never guess from the customer's town. If this job doesn't say which lot, leave lot blank.
    - tloAddresses (repos only): every other possible address for the customer from a TLO search or in the job's
      notes, as a list like ["12 Oak St, Fort Payne, AL", "4 Pine Rd, Rainsville, AL"]. Leave it out if there are none.
    Put only the customer's name in customerName. The site adds the lot to the name itself.
+   ONE ENTRY PER BUILDING. A customer who ordered two buildings gets two entries, each with its own serial, its own lot,
+   its own address and its own balance, all read from that building's own order. Customers often order buildings from
+   different lots, so check the lot separately for each one. Don't assume anything: if you can't read a field for a
+   building, leave it blank rather than filling it from a similar job.
    If the list doesn't show something, open that job's record and its attached paperwork to find it (phone and serial are
    usually on the contract too). If it truly isn't there, leave it blank.
 3. Open ${siteUrl}/import (I'm already signed in), paste everything into the big box as a JSON list, for example:

@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { JOB_TYPE_LABELS, baseCustomerName } from "../../shared/domain";
+import { JOB_TYPE_LABELS, baseCustomerName, lotFromName } from "../../shared/domain";
 import { importMoody, nameKey, normSerialKey, parseImport, type ImportRow } from "../../shared/import";
 import { newId, requirePermission } from "../auth";
 import type { AppEnv } from "../env";
@@ -60,12 +60,19 @@ importRoutes.post("/", async (c) => {
   const updates: { id: string; fills: Record<string, string | number> }[] = [];
   const preview: ImportPreviewRow[] = rows.map((r) => {
     const sk = normSerialKey(r.serial);
-    const key = sk || `${nameKey(baseCustomerName(r.customerName))}|${nameKey(r.city)}`;
+    // Without a serial, match on name + city + lot: one customer can have buildings from two different lots.
+    const key = sk || `${nameKey(baseCustomerName(r.customerName))}|${nameKey(r.city)}|${nameKey(r.lot ?? "")}`;
     // INV Hauls don't go in the pipeline: they're put straight on the calendar by hand.
     if (r.jobType === "inv_haul") return { ...r, status: "skipped", reason: "INV Haul: add it on the calendar" };
     if (seen.has(key)) return { ...r, status: "duplicate_in_list", reason: "Listed twice" };
     seen.add(key);
-    const match = sk ? bySerial.get(sk) ?? byName.get(`${nameKey(baseCustomerName(r.customerName))}|${nameKey(r.city)}`) : byName.get(key);
+    const byNameHit = byName.get(`${nameKey(baseCustomerName(r.customerName))}|${nameKey(r.city)}`);
+    // A name match only counts when the lots don't disagree (two buildings, two lots = two jobs) and, if both have
+    // serials, the serials are the same building.
+    const lotOf = (name: string) => nameKey(lotFromName(name));
+    const nameOk = byNameHit && (!r.lot || !lotOf(byNameHit.customer_name) || lotOf(byNameHit.customer_name) === nameKey(r.lot))
+      && (!sk || !normSerialKey(byNameHit.serial));
+    const match = sk ? bySerial.get(sk) ?? (nameOk ? byNameHit : undefined) : nameOk ? byNameHit : undefined;
     if (!match) return { ...r, status: "new", reason: "" };
     matched.add(match.id);
     const fills = fillsFor(match, r);
