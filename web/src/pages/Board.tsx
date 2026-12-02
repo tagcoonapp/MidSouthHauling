@@ -696,7 +696,7 @@ function StatusMenu({ job, x, y, onClose, onPick, onOpen }: { job: OfficeJob; x:
           </button>
         ))}
         <div className="ctx-sep" />
-        <button role="menuitem" onClick={onOpen}>Open details…</button>
+        <button role="menuitem" onClick={onOpen}>✏️ Edit job…</button>
       </div>
     </div>
   );

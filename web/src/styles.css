@@ -542,3 +542,7 @@ tr.total-row td { border-top: 2px solid var(--line); font-weight: 650; }
 .day h3 .day-wx:empty { display: none; }
 .day h3 .wx { font-size: 13px; padding: 0; }
 .day h3 .wx-pop { font-size: 10.5px; margin-left: 2px; }
+/* Job drawer: save feedback + details on top */
+.save-flag { font-size: 12.5px; font-weight: 650; color: var(--mute); }
+.save-flag.ok { color: var(--ok); }
+.details-sec { border-color: var(--pri); }

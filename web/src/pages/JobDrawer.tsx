@@ -29,7 +29,11 @@ export function JobDrawer({ id, me, drivers, onClose }: { id: string; me: Me; dr
     qc.invalidateQueries({ queryKey: ["board"] });
     qc.invalidateQueries({ queryKey: ["pending"] });
   };
-  const patch = useMutation({ mutationFn: (body: Record<string, unknown>) => api.patch<OfficeJob>(`/jobs/${id}`, body), onSuccess: after });
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+  const patch = useMutation({
+    mutationFn: (body: Record<string, unknown>) => api.patch<OfficeJob>(`/jobs/${id}`, body),
+    onSuccess: (j) => { after(j); setSavedAt(Date.now()); setTimeout(() => setSavedAt((t) => (t && Date.now() - t >= 2400 ? null : t)), 2500); },
+  });
   const del = useMutation({
     mutationFn: () => api.del(`/jobs/${id}`),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["board"] }); onClose(); },
@@ -77,9 +81,38 @@ export function JobDrawer({ id, me, drivers, onClose }: { id: string; me: Me; dr
                   {(job.address || job.city) && <a className="small drawer-dir" href={mapsUrl(job.address, job.city)} target="_blank" rel="noreferrer">📍 Directions</a>}
                 </div>
               </div>
-              <button className="icon-btn" onClick={onClose} aria-label="Close">✕</button>
+              <span className="row" style={{ gap: 8 }}>
+                {patch.isPending ? <span className="save-flag">Saving…</span> : savedAt ? <span className="save-flag ok">✓ Saved</span> : null}
+                <button className="icon-btn" onClick={onClose} aria-label="Close">✕</button>
+              </span>
             </div>
             <ErrorText error={patch.error || del.error || uploadPdf.error} />
+
+            <section className="drawer-sec details-sec" id="job-details">
+              <div className="row"><h3 style={{ margin: 0 }}>✏️ Job details</h3>{canEdit && <span className="muted small">Change any box; it saves when you click away.</span>}</div>
+              <div style={{ height: 8 }} />
+              <div className="form grid2">
+                {field("customerName", "Customer name")}
+                {field("phone", "Phone")}
+                {field("address", "Address")}
+                {field("city", "City")}
+                {field("serial", "Serial #")}
+                {field("building", "Building")}
+                {me.permissions.viewFinancial && field("balanceCents", `Balance owed (${money(job.balanceCents)})`, { money: true })}
+                <label>Job type
+                  <select value={job.jobType} disabled={!canEdit} onChange={(e) => patch.mutate({ jobType: e.target.value as JobType })}>
+                    {JOB_TYPES.map((t) => <option key={t} value={t}>{jobTypeLabel(t)}</option>)}
+                  </select>
+                </label>
+                {field("officeNotes", "Notes for the driver", { area: true })}
+                {(job.jobType === "repo" || job.jobType === "attempted_repo") && field("tloNotes", "TLO addresses (one per line; the driver sees these)", { area: true })}
+              </div>
+              <div className="row-wrap mt">
+                {job.hasPdf && <a className="btn small" href={`/api/jobs/${job.id}/pdf`} target="_blank" rel="noreferrer">📄 View customer PDF</a>}
+                {canEdit && <button className="btn small" onClick={() => pdfInput.current?.click()} disabled={uploadPdf.isPending}>{uploadPdf.isPending ? "Uploading…" : job.hasPdf ? "Replace PDF" : "Upload customer PDF"}</button>}
+                <input ref={pdfInput} type="file" accept="application/pdf" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadPdf.mutate(f); e.target.value = ""; }} />
+              </div>
+            </section>
 
             {canEdit && !locked && (
               <section className="drawer-sec">
@@ -152,30 +185,6 @@ export function JobDrawer({ id, me, drivers, onClose }: { id: string; me: Me; dr
               </section>
             )}
 
-            <section className="drawer-sec">
-              <h3>Customer & building</h3>
-              <div className="form grid2">
-                {field("customerName", "Customer name")}
-                {field("phone", "Phone")}
-                {field("address", "Address")}
-                {field("city", "City")}
-                {field("serial", "Serial #")}
-                {field("building", "Building")}
-                {me.permissions.viewFinancial && field("balanceCents", `Balance owed (${money(job.balanceCents)})`, { money: true })}
-                <label>Job type
-                  <select value={job.jobType} disabled={!canEdit} onChange={(e) => patch.mutate({ jobType: e.target.value as JobType })}>
-                    {JOB_TYPES.map((t) => <option key={t} value={t}>{jobTypeLabel(t)}</option>)}
-                  </select>
-                </label>
-                {field("officeNotes", "Notes for the driver", { area: true })}
-                {(job.jobType === "repo" || job.jobType === "attempted_repo") && field("tloNotes", "TLO addresses (one per line; the driver sees these)", { area: true })}
-              </div>
-              <div className="row-wrap mt">
-                {job.hasPdf && <a className="btn small" href={`/api/jobs/${job.id}/pdf`} target="_blank" rel="noreferrer">📄 View customer PDF</a>}
-                {canEdit && <button className="btn small" onClick={() => pdfInput.current?.click()} disabled={uploadPdf.isPending}>{uploadPdf.isPending ? "Uploading…" : job.hasPdf ? "Replace PDF" : "Upload customer PDF"}</button>}
-                <input ref={pdfInput} type="file" accept="application/pdf" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadPdf.mutate(f); e.target.value = ""; }} />
-              </div>
-            </section>
 
             {(job.stage !== "pipeline" || job.photos.length > 0) && (
               <section className="drawer-sec">
