@@ -20,12 +20,16 @@ anything, and do not guess. Skip that job and tell me about it at the end.
    screenshot it. Do this every time, without being asked. These screenshots are what you attach to the expense.
 5. On that matched, existing task, add the expense line(s) exactly as shown (same memo, same amount), attach the photo
    screenshots from step 4, and submit it the way you normally would. Do not use any "New task" or "Create" button.
-6. EVERY TIME NetSuite confirms the expense was submitted, go back to that job's photos page and click "Mark entered in
-   NetSuite" (or tick the job's "In NetSuite" box on the Completed page). Do this right away, before starting the next job,
-   so nothing gets entered twice.
-7. If NetSuite shows an error or you aren't sure it went through, do NOT mark it entered. Stop and tell me which job.
-8. Repeat for the next "Not yet" row. When none are left, tell me how many you entered and the total, and list every job you
-   skipped because you couldn't find a task matching both the name and the serial number.
+6. Once NetSuite confirms the expense was submitted, MARK THAT SAME TASK AS COMPLETE in NetSuite: on the matched task, set
+   its status to "Complete" (or "Completed") and save. Only change the status of that one matched task, nothing else.
+7. Then, EVERY TIME, go back to that job's photos page and click "Mark entered in NetSuite" (or tick the job's
+   "In NetSuite" box on the Completed page). Do this right away, before starting the next job, so nothing gets entered twice.
+   Order matters: expense submitted → task marked Complete → "In NetSuite" box checked.
+8. If NetSuite shows an error, or you aren't sure the expense went through or the task saved as Complete, do NOT check the
+   "In NetSuite" box. Stop and tell me which job and which step failed.
+9. Repeat for the next "Not yet" row. When none are left, tell me how many you entered and marked Complete, the total, and
+   list every job you skipped because you couldn't find a task matching both the name and the serial number.
 
-Never create a task, never change amounts, never mark a job you didn't submit, and never untick a box that already says "Entered".`;
+Never create a task, never change amounts, never mark Complete a task you didn't just expense, never check the box for a job
+you didn't submit, and never untick a box that already says "Entered".`;
 }
