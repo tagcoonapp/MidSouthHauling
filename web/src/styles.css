@@ -699,3 +699,6 @@ tr.total-row td { border-top: 2px solid var(--line); font-weight: 650; }
   .board { gap: 10px; }
   .cal { gap: 5px; }
 }
+/* Pipeline cards: custom pointer drag */
+.pc { cursor: grab; user-select: none; -webkit-user-select: none; touch-action: pan-y; }
+body.pointer-dragging, body.pointer-dragging * { cursor: grabbing !important; user-select: none !important; }

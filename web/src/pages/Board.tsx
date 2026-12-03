@@ -44,6 +44,7 @@ export function Board({ me }: { me: Me }) {
   const [search, setSearch] = useState("");
   // Phones: calendar and map first; the pipeline folds into a bar at the bottom.
   const [pipeOpen, setPipeOpen] = useState(false);
+  const suppressClick = useRef(false); // set right after a pointer drag so it doesn't also open the job
   // Pipeline job-type filter (remembered on this computer).
   const [typeFilter, setTypeFilter] = useState<JobType | "">(() => { try { return (localStorage.getItem("pipeType") as JobType) || ""; } catch { return ""; } });
   const pickType = (t: JobType | "") => { setTypeFilter(t); try { localStorage.setItem("pipeType", t); } catch { /* private mode */ } };
@@ -241,7 +242,61 @@ export function Board({ me }: { me: Me }) {
     e.dataTransfer.setData("text/job-id", job.id);
     e.dataTransfer.effectAllowed = "move";
     const n = notesOf(job);
-    setDragNotes(n.length ? { name: job.customerName, notes: n } : null);
+    // Show the note a moment later: changing the page during the instant a drag starts can cancel it in Chrome.
+    setTimeout(() => setDragNotes(n.length ? { name: job.customerName, notes: n } : null), 0);
+  }
+
+  /**
+   * Pipeline cards use their own pointer drag (like the map pins) instead of the browser's drag-and-drop, so it works
+   * the same in every browser, with a mouse, trackpad or touchscreen. A label follows the pointer; letting go over a
+   * day schedules the job there.
+   */
+  function startPipeDrag(e: React.PointerEvent, job: OfficeJob) {
+    if (!canEdit || e.button !== 0 || (e.target as HTMLElement).closest("a,button,input,select,textarea")) return;
+    const x0 = e.clientX, y0 = e.clientY;
+    let ghost: HTMLDivElement | null = null;
+    let target: string | null = null;
+    const targetAt = (x: number, y: number) => {
+      if (ghost) ghost.style.display = "none";
+      const t = (document.elementFromPoint(x, y)?.closest("[data-drop]") as HTMLElement | null)?.dataset.drop ?? null;
+      if (ghost) ghost.style.display = "";
+      return t;
+    };
+    const move = (ev: PointerEvent) => {
+      if (!ghost && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return;
+      if (!ghost) {
+        ghost = document.createElement("div");
+        ghost.className = "pin-ghost";
+        ghost.textContent = job.customerName;
+        ghost.style.borderLeftColor = "var(--pri)";
+        document.body.appendChild(ghost);
+        document.body.classList.add("pointer-dragging");
+        const n = notesOf(job);
+        setDragNotes(n.length ? { name: job.customerName, notes: n } : null);
+      }
+      ev.preventDefault();
+      ghost.style.left = `${ev.clientX + 12}px`;
+      ghost.style.top = `${ev.clientY + 8}px`;
+      const t = targetAt(ev.clientX, ev.clientY);
+      if (t !== target) { target = t; setDropTarget(t && t !== "pipeline" ? t : null); }
+    };
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      document.body.classList.remove("pointer-dragging");
+      if (!ghost) return;
+      const t = targetAt(ev.clientX, ev.clientY);
+      ghost.remove();
+      setDropTarget(null);
+      setDragNotes(null);
+      suppressClick.current = true;
+      setTimeout(() => { suppressClick.current = false; }, 50);
+      if (t && t !== "pipeline") placeJob(job.id, t);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
   }
   function dropOn(e: DragEvent, target: string) {
     e.preventDefault();
@@ -429,7 +484,7 @@ export function Board({ me }: { me: Me }) {
           )}
           {pipeline.length === 0 && <div className="muted small">{search.trim() ? "No jobs match that search." : "No jobs waiting. New jobs land here."}</div>}
           {pipeline.map((j) => (
-            <div key={j.id} className={`card pc${search.trim() && searchRank(j, search) === 3 ? " phone-hit" : ""}`} draggable={canEdit} onDragStart={(e) => onDragStart(e, j)} onDragEnd={() => setDragNotes(null)} onClick={() => setOpenId(j.id)}
+            <div key={j.id} className={`card pc${search.trim() && searchRank(j, search) === 3 ? " phone-hit" : ""}`} onPointerDown={(e) => startPipeDrag(e, j)} onClick={() => { if (!suppressClick.current) setOpenId(j.id); }}
               onContextMenu={(e) => { if (!canEdit) return; e.preventDefault(); setMenu({ job: j, x: e.clientX, y: e.clientY }); }}>
               <div className="row"><b>{j.customerName}{notesOf(j).length > 0 && <span className="sched-badge" title={notesOf(j).map((n) => n.text).join("\n")}>🗒</span>}</b><JobTypePill type={j.jobType} /></div>
               {j.missingFromNetsuiteAt && <div className="ns-tag">⚠️ Not in NetSuite</div>}
