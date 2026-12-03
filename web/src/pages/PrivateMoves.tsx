@@ -17,6 +17,7 @@ export function useInquiries(enabled = true) {
 /** Quote requests from midsouthsheds.com. Quote them, then book them into the pipeline as Private Moves. */
 export function PrivateMoves() {
   const q = useInquiries();
+  const test = useMutation({ mutationFn: () => api.post<{ ok: boolean; to: string }>("/inquiries/test-alert") });
   const [filter, setFilter] = useState<"open" | MoveInquiry["status"] | "all">("open");
   const [openId, setOpenId] = useState<string | null>(null);
   const list = (q.data ?? []).filter((i) => filter === "all" || (filter === "open" ? i.status === "new" || i.status === "quoted" : i.status === filter));
@@ -26,6 +27,11 @@ export function PrivateMoves() {
     <div>
       <div className="top">
         <div><h1>Private moves</h1><div className="muted">Quote requests from midsouthsheds.com. Call them, set a quote, then book it into the pipeline.</div></div>
+        <div style={{ textAlign: "right" }}>
+          <button className="btn small" disabled={test.isPending} onClick={() => test.mutate()}>{test.isPending ? "Sending…" : "📱 Send test text"}</button>
+          {test.isSuccess && <div className="ok-text small">Sent to {test.data.to}. Check your phone.</div>}
+          <ErrorText error={test.error} />
+        </div>
       </div>
       <div className="row-wrap" style={{ gap: 6, marginBottom: 12 }}>
         {([["open", `Open (${count("new") + count("quoted")})`], ["new", `New (${count("new")})`], ["quoted", `Quoted (${count("quoted")})`], ["booked", `Booked (${count("booked")})`], ["declined", `Declined (${count("declined")})`], ["all", "All"]] as const).map(([k, l]) => (

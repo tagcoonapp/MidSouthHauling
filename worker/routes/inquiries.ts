@@ -88,6 +88,18 @@ async function toInquiry(db: D1Database, r: Row): Promise<MoveInquiry> {
   };
 }
 
+/** Send a test text so the office can confirm alerts reach the phone. */
+inquiryRoutes.post("/test-alert", async (c) => {
+  if (!c.env.ALERT_EMAIL || !c.env.ALERT_TO) return c.json({ error: "Text alerts aren't set up." }, 400);
+  try {
+    await c.env.ALERT_EMAIL.send({ from: { email: "quotes@midsouthsheds.com", name: "Mid South" }, to: c.env.ALERT_TO, subject: "Test", text: "Test from midsouthsheds.com: quote request texts are working." });
+    return c.json({ ok: true, to: c.env.ALERT_TO.replace(/@.*/, "") });
+  } catch (e) {
+    console.error("test alert failed", e);
+    return c.json({ error: `Cloudflare couldn't send it: ${e instanceof Error ? e.message : String(e)}` }, 502);
+  }
+});
+
 inquiryRoutes.get("/", async (c) => {
   const { results } = await c.env.DB.prepare("SELECT * FROM move_inquiries ORDER BY CASE status WHEN 'new' THEN 0 WHEN 'quoted' THEN 1 WHEN 'booked' THEN 2 ELSE 3 END, created_at DESC LIMIT 300").all<Row>();
   return c.json(await Promise.all(results.map((r) => toInquiry(c.env.DB, r))));
