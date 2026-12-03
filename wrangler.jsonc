@@ -8,6 +8,11 @@
   "compatibility_date": "2026-10-01",
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
+  // Public site + app on the business domain.
+  "routes": [
+    { "pattern": "midsouthsheds.com", "custom_domain": true },
+    { "pattern": "www.midsouthsheds.com", "custom_domain": true }
+  ],
   "preview_urls": false,
   "observability": { "enabled": true },
   // Production database (free plan).

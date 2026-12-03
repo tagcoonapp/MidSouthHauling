@@ -448,3 +448,28 @@ export function matchLot(text: string, lots: Lot[]): Lot | null {
   }
   return best;
 }
+
+// ---------- Private move quote requests (public website) ----------
+
+export interface MoveInquiry {
+  id: string;
+  name: string;
+  phone: string;
+  email: string;
+  pickupAddress: string;
+  dropoffAddress: string;
+  width: number | null;
+  length: number | null;
+  style: string;
+  sittingOn: string;
+  accessNotes: string;
+  preferredDate: string | null;
+  notes: string;
+  heardFrom: string;
+  status: "new" | "quoted" | "booked" | "declined";
+  quoteCents: number | null;
+  officeNotes: string;
+  jobId: string | null;
+  createdAt: string;
+  photos: string[];
+}

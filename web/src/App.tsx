@@ -16,6 +16,8 @@ import { ImportPage } from "./pages/Import";
 import { JobPhotos } from "./pages/JobPhotos";
 import { DriverFuel } from "./pages/DriverFuel";
 import { Accounting } from "./pages/Accounting";
+import { Landing } from "./pages/Landing";
+import { PrivateMoves } from "./pages/PrivateMoves";
 import { SchedulingNotes } from "./pages/SchedulingNotes";
 
 export function useMe() {
@@ -43,7 +45,17 @@ export function App() {
 
   if (me.isLoading || (me.data === null && setup.isLoading)) return <div className="center-screen muted">Loading…</div>;
   if (me.isError) return <div className="center-screen">Can't reach the server. Check your connection and refresh.</div>;
-  if (!me.data) return setup.data?.needsSetup ? <Setup /> : <Login />;
+  if (!me.data) {
+    if (setup.data?.needsSetup) return <Setup />;
+    // Signed out: the public site. "/" is the private-move ad and quote form; drivers sign in at /login.
+    return (
+      <Routes>
+        <Route path="/" element={<Landing />} />
+        <Route path="/login" element={<Login />} />
+        <Route path="*" element={<Login />} />
+      </Routes>
+    );
+  }
 
   const user = me.data;
   if (user.role === "driver") {
@@ -67,6 +79,7 @@ export function App() {
         {user.permissions.viewPendingExpenses && <Route path="/pending" element={<Pending />} />}
         <Route path="/completed" element={<Completed />} />
         {user.permissions.editSchedule && <Route path="/notes" element={<SchedulingNotes />} />}
+        {user.permissions.editSchedule && <Route path="/moves" element={<PrivateMoves />} />}
         {user.permissions.viewFinancial && <Route path="/accounting" element={<Accounting />} />}
         {user.permissions.editSchedule && <Route path="/import" element={<ImportPage />} />}
         <Route path="/photos/:id" element={<JobPhotos />} />

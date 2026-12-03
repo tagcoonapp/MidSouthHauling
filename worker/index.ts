@@ -10,6 +10,7 @@ import { noteRoutes } from "./routes/notes";
 import { schedulingNoteRoutes } from "./routes/scheduling-notes";
 import { routeRoutes } from "./routes/route";
 import { weatherRoutes } from "./routes/weather";
+import { inquiryRoutes, publicInquiryRoutes } from "./routes/inquiries";
 import { accountingRoutes, fuelRoutes, truckCostRoutes } from "./routes/accounting";
 import { serveStatic } from "./static";
 import { rollOverMissedJobs } from "./rollover";
@@ -25,7 +26,7 @@ app.use("*", async (c, next) => {
 });
 
 // Everything except sign-in/setup needs a signed-in user. (/me checks for itself.)
-const PUBLIC = new Set(["/api/setup", "/api/login", "/api/logout", "/api/me", "/api/me/password"]);
+const PUBLIC = new Set(["/api/setup", "/api/login", "/api/logout", "/api/me", "/api/me/password", "/api/public/inquiries"]);
 app.use("*", (c, next) => (PUBLIC.has(c.req.path) ? next() : requireUser(c, next)));
 
 app.route("/", authRoutes);
@@ -36,6 +37,8 @@ app.route("/notes", noteRoutes);
 app.route("/scheduling-notes", schedulingNoteRoutes);
 app.route("/route", routeRoutes);
 app.route("/weather", weatherRoutes);
+app.route("/public/inquiries", publicInquiryRoutes);
+app.route("/inquiries", inquiryRoutes);
 app.route("/fuel", fuelRoutes);
 app.route("/truck-costs", truckCostRoutes);
 app.route("/accounting", accountingRoutes);

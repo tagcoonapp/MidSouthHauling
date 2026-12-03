@@ -4,6 +4,7 @@ import { ROLE_LABELS, type Me, type OfficeJob } from "../../../shared/domain";
 import { api } from "../api";
 import { Logo } from "./bits";
 import { useSchedulingNotes } from "../pages/SchedulingNotes";
+import { useInquiries } from "../pages/PrivateMoves";
 
 export function OfficeLayout({ me }: { me: Me }) {
   const qc = useQueryClient();
@@ -15,6 +16,8 @@ export function OfficeLayout({ me }: { me: Me }) {
   });
 
   const notes = useSchedulingNotes(me.permissions.editSchedule);
+  const inquiries = useInquiries(me.permissions.editSchedule);
+  const newInq = (inquiries.data ?? []).filter((i) => i.status === "new").length;
 
   async function logout() {
     await api.post("/logout");
@@ -28,6 +31,9 @@ export function OfficeLayout({ me }: { me: Me }) {
         <Logo light />
         <nav>
           <NavLink to="/" end>Schedule</NavLink>
+          {me.permissions.editSchedule && (
+            <NavLink to="/moves">Private moves {newInq ? <span className="badge">{newInq}</span> : null}</NavLink>
+          )}
           {me.permissions.editSchedule && (
             <NavLink to="/notes">Sched. notes {notes.data?.length ? <span className="badge soft">{notes.data.length}</span> : null}</NavLink>
           )}
