@@ -63,3 +63,15 @@ describe("NetSuite import parsing", () => {
     expect(t).toMatch(/Do not change, submit or delete anything in NetSuite/);
   });
 });
+
+describe("repair jobs", () => {
+  it("are recognized so the import can leave them in NetSuite", async () => {
+    const { parseImport } = await import("../shared/import");
+    const { rows } = parseImport(JSON.stringify([
+      { customerName: "Ann Fix", jobType: "Repair", serial: "ULB-1-1012-2" },
+      { customerName: "Bo Haul", jobType: "Used", serial: "ULB-2-1012-2" },
+      { customerName: "Cy Repo", jobType: "Repo", serial: "ULB-3-1012-2" },
+    ]));
+    expect(rows.map((r) => !!r.isRepair)).toEqual([true, false, false]);
+  });
+});

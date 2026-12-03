@@ -15,7 +15,12 @@ export interface ImportRow {
   /** Repos: other possible addresses from a TLO search, one per line. */
   tlo: string;
   notes: string;
+  /** Repair jobs stay in NetSuite; the site never imports them. */
+  isRepair?: boolean;
 }
+
+/** A repair job (not a haul): "Repair", "Repairs", "Warranty repair", etc. in the type, name or notes. */
+export const looksLikeRepair = (...texts: unknown[]) => texts.some((t) => typeof t === "string" && /\brepairs?\b/i.test(t));
 
 export interface ParsedImport {
   rows: ImportRow[];
@@ -75,6 +80,7 @@ function fromObject(o: Record<string, unknown>): ImportRow {
     lot: pick(o, "lot", "lotname", "saleslot", "location", "fromlot"),
     tlo: tloText(Object.entries(o).find(([k]) => /tlo|otheraddress|alternateaddress|altaddress/i.test(k.replace(/[^a-z]/gi, "")))?.[1]),
     notes: pick(o, "notes", "note", "comments", "memo"),
+    isRepair: looksLikeRepair(pick(o, "jobtype", "type"), pick(o, "customername", "customer", "name")),
   };
 }
 
@@ -137,6 +143,7 @@ export function parseImport(text: string): ParsedImport {
       serial: (parts[4] ?? "").toUpperCase(),
       balanceCents: parseMoney(parts[5]),
       jobType: parseJobType(parts[6]),
+      isRepair: looksLikeRepair(parts[6], parts[0]),
       lot: parts[7] ?? "",
       tlo: "",
       notes: parts[8] ?? "",
@@ -170,6 +177,8 @@ export function importInstructions(siteUrl: string): string {
    - serial (the Building Inventory Number, like ULB-305353-1016-092126)
    - balance (balance due in dollars; 0 if none)
    - jobType (one of: New, Used, Shop Build, INV Haul, Repo, Attempted Repo; use New if you can't tell)
+   SKIP REPAIR JOBS ENTIRELY: if a job is a repair (repair, warranty repair, service call, fixing a building rather than
+   hauling it), leave it in NetSuite and do NOT include it in the list at all.
    - lot (the lot THIS building is at or coming from, e.g. Moody or Henagar; leave blank for repos). Read it from THIS
      job's own record or paperwork only. NEVER copy the lot from another job, even the same customer's other building,
      and never guess from the customer's town. If this job doesn't say which lot, leave lot blank.

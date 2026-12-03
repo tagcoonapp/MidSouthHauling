@@ -63,6 +63,7 @@ importRoutes.post("/", async (c) => {
     // Without a serial, match on name + city + lot: one customer can have buildings from two different lots.
     const key = sk || `${nameKey(baseCustomerName(r.customerName))}|${nameKey(r.city)}|${nameKey(r.lot ?? "")}`;
     // INV Hauls don't go in the pipeline: they're put straight on the calendar by hand.
+    if (r.isRepair) return { ...r, status: "skipped", reason: "Repair job: stays in NetSuite" };
     if (r.jobType === "inv_haul") return { ...r, status: "skipped", reason: "INV Haul: add it on the calendar" };
     if (seen.has(key)) return { ...r, status: "duplicate_in_list", reason: "Listed twice" };
     seen.add(key);
