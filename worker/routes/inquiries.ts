@@ -49,8 +49,22 @@ publicInquiryRoutes.post("/", async (c) => {
     await c.env.FILES.put(key, file.stream(), { httpMetadata: { contentType: file.type } });
     await c.env.DB.prepare("INSERT INTO inquiry_photos (id, inquiry_id, r2_key, content_type) VALUES (?, ?, ?, ?)").bind(pid, id, key, file.type).run();
   }
+  c.executionCtx.waitUntil(textAlert(c.env, { name, phone, pickup, dropoff, width: intOrNull(form.get("width")), length: intOrNull(form.get("length")), style: f("style", 60), photos: files.length }));
   return c.json({ ok: true });
 });
+
+/** Short text (fits one SMS) to the office phone through the carrier's email-to-text address. Never throws. */
+async function textAlert(env: AppEnv["Bindings"], q: { name: string; phone: string; pickup: string; dropoff: string; width: number | null; length: number | null; style: string; photos: number }) {
+  if (!env.ALERT_EMAIL || !env.ALERT_TO) return;
+  const town = (a: string) => a.split(",").map((x) => x.trim()).filter(Boolean).slice(-2, -1)[0] ?? a.slice(0, 20);
+  const size = q.width && q.length ? `${q.width}x${q.length} ` : "";
+  const text = `New quote: ${q.name} ${q.phone}. ${size}${q.style || "building"}, ${town(q.pickup)} to ${town(q.dropoff)}. midsouthsheds.com/moves`.slice(0, 300);
+  try {
+    await env.ALERT_EMAIL.send({ from: { email: "quotes@midsouthsheds.com", name: "Mid South" }, to: env.ALERT_TO, subject: "New quote", text });
+  } catch (e) {
+    console.error("quote text alert failed", e);
+  }
+}
 
 /** Office (scheduler and owners). */
 export const inquiryRoutes = new Hono<AppEnv>();
