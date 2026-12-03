@@ -44,6 +44,7 @@ export function Board({ me }: { me: Me }) {
   const [search, setSearch] = useState("");
   // Phones: calendar and map first; the pipeline folds into a bar at the bottom.
   const [pipeOpen, setPipeOpen] = useState(false);
+  const [alreadyOn, setAlreadyOn] = useState<{ job: OfficeJob; others: OfficeJob[]; go: () => void } | null>(null);
   const suppressClick = useRef(false); // set right after a pointer drag so it doesn't also open the job
   // Pipeline job-type filter (remembered on this computer).
   const [typeFilter, setTypeFilter] = useState<JobType | "">(() => { try { return (localStorage.getItem("pipeType") as JobType) || ""; } catch { return ""; } });
@@ -73,7 +74,8 @@ export function Board({ me }: { me: Me }) {
   const searchable = useQuery({
     queryKey: ["searchable"],
     queryFn: () => api.get<OfficeJob[]>("/jobs/searchable"),
-    enabled: search.trim().length >= 2,
+    // Also used to warn when a pipeline job is already on the calendar in another week.
+    enabled: canEditEarly(me),
     staleTime: 60_000,
   });
   const lots = useQuery({ queryKey: ["lots-map"], queryFn: () => api.get<Lot[]>("/lots/map"), staleTime: 3_600_000 });
@@ -328,8 +330,24 @@ export function Board({ me }: { me: Me }) {
       // Moving to another day: make sure the scheduler sees this customer's notes first.
       if (job.scheduledDate !== target && notesOf(job).length) setConfirmMove({ job, date: target, go });
       else go();
-    } else setAssign({ job, date: target, sortOrder: myOrder, renumber });
+    } else {
+      const openAssign = () => setAssign({ job, date: target, sortOrder: myOrder, renumber });
+      // Same building or customer already on the calendar (any week)? Say where before scheduling it twice.
+      const dup = alreadyScheduled(job);
+      if (dup.length) setAlreadyOn({ job, others: dup, go: openAssign });
+      else openAssign();
+    }
   }
+  /** Scheduled jobs (any week) that look like the same job: same serial, or same customer and lot. */
+  function alreadyScheduled(job: OfficeJob): OfficeJob[] {
+    const key = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const sk = key(job.serial);
+    const nm = (j: OfficeJob) => `${baseCustomerName(j.customerName).toLowerCase().replace(/[^a-z]/g, "")}|${lotFromName(j.customerName).toLowerCase().replace(/[^a-z]/g, "")}`;
+    const pool = new Map<string, OfficeJob>();
+    for (const j of [...(searchable.data ?? []), ...scheduled]) if (j.stage === "scheduled") pool.set(j.id, j);
+    return [...pool.values()].filter((j) => j.id !== job.id && ((sk && key(j.serial) === sk) || (!sk || !key(j.serial)) && nm(j) === nm(job)));
+  }
+
   function placeNote(id: string, target: string, index?: number) {
     setDropTarget(null);
     setDropAt(null);
@@ -459,11 +477,11 @@ export function Board({ me }: { me: Me }) {
           <div className="pipe-search">
             <input type="search" value={search} onChange={(e) => setSearch(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") { const first = [...calHits, ...pipeline].sort((a, b) => searchRank(b, search) - searchRank(a, search))[0]; if (first && search.trim()) openHit(first); } }}
-              placeholder="Search pipeline + calendar: name, phone (last 4), address, serial, lot" aria-label="Search the pipeline and calendar" />
+              placeholder="Search pipeline + calendar: name, phone (last 4), serial, lot" aria-label="Search the pipeline and calendar" />
           </div>
           {search.trim().length >= 2 && (
             <div className="search-cal">
-              <div className="muted small search-head">On the calendar & recently done {searchable.isLoading ? "(searching…)" : `(${calHits.length})`}</div>
+              <div className="muted small search-head">On the calendar {searchable.isLoading ? "(searching…)" : `(${calHits.length})`}</div>
               {calHits.slice(0, 8).map((j) => (
                 <button key={j.id} className={`search-hit${searchRank(j, search) === 3 ? " phone-hit" : ""}`} onClick={() => openHit(j)}>
                   <span className="row">
@@ -472,7 +490,7 @@ export function Board({ me }: { me: Me }) {
                   </span>
                   <span className="small muted">
                     <i className="dot" style={{ background: j.driverColor ?? "#999" }} /> {j.scheduledDate ? fmtDay(j.scheduledDate, { weekday: "short", month: "short", day: "numeric" }) : ""}{j.driverName ? ` · ${j.driverName}` : ""}
-                    {" · "}{j.stage === "scheduled" ? CALL_STATUS_LABELS[j.callStatus] : j.stage === "submitted" ? "Submitted" : "Done"}
+                    {" · "}{j.stage === "scheduled" ? CALL_STATUS_LABELS[j.callStatus] : "Submitted"}
                     {j.phone ? ` · ${j.phone}` : ""}
                   </span>
                 </button>
@@ -619,6 +637,29 @@ export function Board({ me }: { me: Me }) {
             setSuggestFor(null);
           }}
         />
+      )}
+      {alreadyOn && (
+        <Modal title="Already on the calendar" onClose={() => setAlreadyOn(null)}>
+          <div className="form">
+            <p><b>{alreadyOn.job.customerName}</b> is already scheduled:</p>
+            {alreadyOn.others.map((o) => (
+              <div key={o.id} className="already-row">
+                <span>📅 <b>{o.scheduledDate ? fmtDay(o.scheduledDate, { weekday: "long", month: "short", day: "numeric" }) : "?"}</b>
+                  {o.driverName ? <> with <i className="dot" style={{ background: o.driverColor ?? "#999" }} /> <b>{o.driverName}</b></> : null}
+                  {o.helperDriverName ? <> + {o.helperDriverName}</> : null}
+                  {o.scheduledTime ? ` at ${o.scheduledTime}` : ""}
+                </span>
+                <span className="muted small">{o.serial ? `SN ${o.serial}` : ""}{o.customerName !== alreadyOn.job.customerName ? ` · ${o.customerName}` : ""}</span>
+                <button className="btn small" onClick={() => { const d = o.scheduledDate; setAlreadyOn(null); if (d) { setAnchor(weekStart(d)); setFlash(o.id); setTimeout(() => setFlash(null), 2500); } setOpenId(o.id); }}>Go to it</button>
+              </div>
+            ))}
+            <p className="muted small">If this is a second building for the same customer, you can still schedule it.</p>
+            <div className="row-end">
+              <button className="btn" onClick={() => setAlreadyOn(null)}>Cancel</button>
+              <button className="btn pri" onClick={() => { const go = alreadyOn.go; setAlreadyOn(null); go(); }}>Schedule this one anyway</button>
+            </div>
+          </div>
+        </Modal>
       )}
       {confirmMove && (
         <Modal title={`Move ${confirmMove.job.customerName} → ${fmtDay(confirmMove.date)}?`} onClose={() => setConfirmMove(null)}>
