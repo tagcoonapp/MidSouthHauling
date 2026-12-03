@@ -12,8 +12,9 @@ import { useRoadDist } from "../roadDist";
 import { centroid, useWeather, WeatherBadge, type WeatherArea } from "../weather";
 import { MAP_COLORS, type RouteStop } from "../components/JobMap";
 import { copyImportInstructions } from "./Import";
-import { useNavigate } from "react-router-dom";
-import { addDays, fmtDay, jobTypeLabel, mapsUrl, money, weekStart, addressLine } from "../util";
+import { Link, useNavigate } from "react-router-dom";
+import { useInquiries } from "./PrivateMoves";
+import { addDays, fmtDateTime, fmtDay, jobTypeLabel, mapsUrl, money, weekStart, addressLine } from "../util";
 
 interface BoardData {
   today: string;
@@ -61,6 +62,8 @@ export function Board({ me }: { me: Me }) {
     refetchInterval: 60_000,
   });
   const team = useTeam();
+  const inquiries = useInquiries(canEditEarly(me));
+  const newInquiries = (inquiries.data ?? []).filter((i) => i.status === "new");
   const searchable = useQuery({
     queryKey: ["searchable"],
     queryFn: () => api.get<OfficeJob[]>("/jobs/searchable"),
@@ -329,6 +332,23 @@ export function Board({ me }: { me: Me }) {
         <b style={{ marginLeft: 10 }}>Calls:</b>
         {CALL_STATUSES.map((s) => <CallPill key={s} status={s} />)}
       </div>
+      {newInquiries.length > 0 && (
+        <div className="inq-banner">
+          <div className="row">
+            <b>📬 {newInquiries.length} new private move request{newInquiries.length === 1 ? "" : "s"} from midsouthsheds.com</b>
+            <Link className="btn small pri" to="/moves">Quote {newInquiries.length === 1 ? "it" : "them"} →</Link>
+          </div>
+          <div className="inq-banner-list">
+            {newInquiries.slice(0, 4).map((i) => (
+              <Link key={i.id} to="/moves" className="inq-chip">
+                {i.photos[0] && <img src={i.photos[0]} alt="" />}
+                <span><b>{i.name}</b><span className="muted small">{[i.width && i.length ? `${i.width}x${i.length}` : "", i.pickupAddress.split(",").slice(-2, -1)[0]?.trim() || ""].filter(Boolean).join(" · ")} · {fmtDateTime(i.createdAt)}</span></span>
+              </Link>
+            ))}
+            {newInquiries.length > 4 && <Link to="/moves" className="muted small">+{newInquiries.length - 4} more</Link>}
+          </div>
+        </div>
+      )}
       {missingNs.length > 0 && (
         <details className="ns-banner">
           <summary>⚠️ <b>{missingNs.length} job{missingNs.length === 1 ? " isn't" : "s aren't"} in NetSuite's In Progress list anymore.</b> Check whether they were cancelled or finished. <span className="muted">Show</span></summary>
@@ -900,3 +920,5 @@ function FuelOrderModal({ date, routes, onClose, onApply }: {
     </Modal>
   );
 }
+
+const canEditEarly = (me: Me) => me.permissions.editSchedule;
