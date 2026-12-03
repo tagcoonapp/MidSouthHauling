@@ -635,3 +635,5 @@ tr.total-row td { border-top: 2px solid var(--line); font-weight: 650; }
 .tf-chip:not([class*="jt-"]) { background: #f2f4f7; color: var(--ink); }
 .tf-chip.on { border-color: currentColor; box-shadow: 0 0 0 1px currentColor inset; }
 .tf-chip:not(.on) { opacity: .85; }
+.pipe-tools { margin-bottom: 8px; }
+.type-select { width: 100%; padding: 8px 10px; font-weight: 650; font-size: 13.5px; border-radius: 10px; }
