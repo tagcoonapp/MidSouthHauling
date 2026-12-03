@@ -5,6 +5,8 @@ import { compressImage } from "../util";
 const STYLES = ["Utility shed", "Lofted barn", "Cabin", "Garage", "Greenhouse / other", "Not sure"];
 const SITTING = ["On blocks", "On the ground / skids", "On a concrete slab", "Not sure"];
 const WIDTHS = [8, 10, 12, 14, 16];
+const PHONE = "(256) 399-3562";
+const PHONE_TEL = "+12563993562";
 
 /** Public homepage (midsouthsheds.com): an ad for private shed moves with a quote request form. */
 export function Landing() {
@@ -45,11 +47,22 @@ export function Landing() {
     <div className="landing">
       <header className="ld-hero">
         <div className="ld-wrap">
-          <div className="ld-brand"><img src="/icon.svg" alt="" width={34} height={34} /> Midsouth <b>Sheds</b></div>
-          <h1>Need your shed moved?<br />We'll haul it for you.</h1>
-          <p className="ld-sub">Sheds, cabins, garages and portable buildings, moved by experienced building haulers with the right truck and trailer for the job.</p>
-          <button className="ld-cta" onClick={() => formRef.current?.scrollIntoView({ behavior: "smooth" })}>Get a free quote</button>
-          <p className="ld-small">Send a few photos and the addresses. We'll call you with a price.</p>
+          <div className="ld-top">
+            <div className="ld-brand"><img src="/img/logo-icon.svg" alt="" width={40} height={40} /> <span>Mid South <b>Hauling</b></span></div>
+            <a className="ld-phone-top" href={`tel:${PHONE_TEL}`}>📞 {PHONE}</a>
+          </div>
+          <div className="ld-hero-grid">
+            <div>
+              <h1>Need your shed moved?<br />We'll haul it for you.</h1>
+              <p className="ld-sub">Sheds, cabins, garages and portable buildings, moved by experienced building haulers with the right truck and trailer for the job.</p>
+              <div className="ld-ctas">
+                <button className="ld-cta" onClick={() => formRef.current?.scrollIntoView({ behavior: "smooth" })}>Get a free quote</button>
+                <a className="ld-cta ghost" href={`tel:${PHONE_TEL}`}>📞 Call {PHONE}</a>
+              </div>
+              <p className="ld-small">Send a few photos and the addresses, or just give us a call.</p>
+            </div>
+            <img className="ld-hero-img" src="/img/truck-lofted-barn.jpg" alt="Mid South Hauling truck towing a lofted barn cabin" />
+          </div>
         </div>
       </header>
 
@@ -57,6 +70,14 @@ export function Landing() {
         <div className="ld-step"><span>1</span><h3>Tell us about it</h3><p>Where the building is, where it's going, and its size.</p></div>
         <div className="ld-step"><span>2</span><h3>Send photos</h3><p>All four sides and anything around it, so we know what we're working with.</p></div>
         <div className="ld-step"><span>3</span><h3>Get your quote</h3><p>We'll look it over and call you with a price and a date.</p></div>
+      </section>
+
+      <section className="ld-wrap ld-gallery">
+        <h2>Recent moves</h2>
+        <div className="ld-gallery-grid">
+          <img src="/img/freightliner.jpg" alt="Mid South Hauling Freightliner flatbed truck" loading="lazy" />
+          <img src="/img/truck-black-shed.jpg" alt="Black utility shed loaded on our trailer behind the red truck" loading="lazy" />
+        </div>
       </section>
 
       <section className="ld-wrap ld-what">
@@ -132,9 +153,13 @@ export function Landing() {
       </section>
 
       <footer className="ld-foot">
-        <div className="ld-wrap row">
-          <span>© {new Date().getFullYear()} Midsouth Sheds · Midsouth Hauling</span>
-          <Link to="/login" className="ld-login">Driver login</Link>
+        <div className="ld-wrap ld-foot-grid">
+          <img src="/img/logo.svg" alt="Mid South Hauling, LLC" className="ld-foot-logo" />
+          <div className="ld-foot-info">
+            <a className="ld-phone" href={`tel:${PHONE_TEL}`}>📞 {PHONE}</a>
+            <span>© {new Date().getFullYear()} Mid South Hauling, LLC · midsouthsheds.com</span>
+            <Link to="/login" className="ld-login">Driver login</Link>
+          </div>
         </div>
       </footer>
     </div>

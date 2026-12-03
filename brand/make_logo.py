@@ -66,22 +66,20 @@ inset = fw * 0.15                 # how far in the break sits from the wall
 # Front gable end
 front = [(fx, base), (fx, eave), (fx + inset, brk), (mid, ridge), (fr - inset, brk), (fr, eave), (fr, base)]
 front_d = "M" + " L".join(f"{x:.1f},{y:.1f}" for x, y in front) + " Z"
-# The long side recedes to the left and slightly up (oblique view). Every roof line runs back by the same offset.
-vx, vy = -(bw - fw) + 6, -bh * 0.07
-def back(x, y): return (x + vx, y + vy)
+# The long side runs straight back to the left, level with the ground (like the original truck logo).
+side_len = bw - fw
 over = 7  # roof overhang past the walls
-roof_pts = [(fx - over * 0.6, eave + over * 0.5), (fx + inset, brk), (mid, ridge)]
-lines = []
-for (x, y) in roof_pts:  # eave, gambrel break and ridge lines running back along the side
-    bxp, byp = back(x, y)
-    lines.append(f"M{x:.1f},{y:.1f} L{bxp:.1f},{byp:.1f}")
-# back edge of the roof (the far gable outline as seen past the side)
-be = [back(*p) for p in roof_pts]
-lines.append("M" + " L".join(f"{x:.1f},{y:.1f}" for x, y in be))
-# side wall: back corner post and the ground line
-bwx, bwy = back(fx, eave)
-lines.append(f"M{bwx + over*0.6:.1f},{bwy + 2:.1f} L{bwx + over*0.6:.1f},{base:.1f} L{fx:.1f},{base:.1f}")
-# small overhang trim on the front gable
+bk = fx - side_len  # back wall x
+lines = [
+    # wall: back corner post, eave line, ground line
+    f"M{bk:.1f},{eave:.1f} L{bk:.1f},{base:.1f} L{fx:.1f},{base:.1f}",
+    # roof seen from the side: eave, gambrel break and ridge, all level, running back from the front gable
+    f"M{fx:.1f},{eave:.1f} L{bk - over:.1f},{eave:.1f}",
+    f"M{fx + inset:.1f},{brk:.1f} L{bk + inset - over:.1f},{brk:.1f}",
+    f"M{mid:.1f},{ridge:.1f} L{bk + fw/2 - over - side_len*0.0:.1f},{ridge:.1f}",
+]
+# Back end of the roof: the same gambrel profile as the front, seen edge-on (left half only shows).
+lines.append(f"M{bk - over:.1f},{eave:.1f} L{bk + inset - over:.1f},{brk:.1f} L{bk + fw/2 - over:.1f},{ridge:.1f}")
 trim = f"M{fx - over:.1f},{eave + over:.1f} L{fx + inset - 2:.1f},{brk - 3:.1f} L{mid:.1f},{ridge - 6:.1f} L{fr - inset + 2:.1f},{brk - 3:.1f} L{fr + over:.1f},{eave + over:.1f}"
 side_d = " ".join(lines)
 # Loft window, and double doors with a center seam and panes
