@@ -6,7 +6,7 @@ import { api } from "../api";
 import { JobTypePill } from "../components/bits";
 import { useMe } from "../App";
 import { JobDrawer } from "./JobDrawer";
-import { useTeam } from "./Board";
+import { matchesSearch, useTeam } from "./Board";
 import { fmtDay } from "../util";
 import { expenseInstructions } from "../../../shared/expense-instructions";
 
@@ -21,6 +21,7 @@ export function Completed() {
   const [open, setOpen] = useState<string | null>(null);
   const [month, setMonth] = useState<string>("");
   const [copied, setCopied] = useState(false);
+  const [search, setSearch] = useState("");
   const entered = useMutation({
     mutationFn: (v: { id: string; entered: boolean }) => api.post(`/jobs/${v.id}/entered`, { entered: v.entered }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["completed"] }),
@@ -29,7 +30,11 @@ export function Completed() {
 
   const monthOf = (j: OfficeJob) => (j.expenses?.[0]?.approvedAt ?? j.createdAt).slice(0, 7);
   const months = [...new Set(q.data.map(monthOf))].sort().reverse();
-  const jobs = month ? q.data.filter((j) => monthOf(j) === month) : q.data;
+  const inMonth = month ? q.data.filter((j) => monthOf(j) === month) : q.data;
+  // Search: name, lot, phone (any digits, e.g. the last 4), address, city, serial, building, and driver.
+  const jobs = search.trim()
+    ? inMonth.filter((j) => matchesSearch(j, search) || (j.driverName ?? "").toLowerCase().includes(search.trim().toLowerCase()))
+    : inMonth;
   const sum = (j: OfficeJob) => (j.expenses ?? []).reduce((t, e) => t + e.amountCents, 0);
   const total = jobs.reduce((t, j) => t + sum(j), 0);
   const fuel = jobs.reduce((t, j) => t + (j.expenses ?? []).filter((e) => e.kind === "fuel").reduce((s, e) => s + e.amountCents, 0), 0);
@@ -47,6 +52,7 @@ export function Completed() {
             {copied ? "✓ Copied: paste into Claude in Chrome" : "Copy NetSuite instructions for Claude in Chrome"}
           </button>
         )}
+        <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, phone (last 4), serial, driver…" aria-label="Search completed jobs" style={{ width: 280 }} />
         <select value={month} onChange={(e) => setMonth(e.target.value)} style={{ width: 180 }}>
           <option value="">All months</option>
           {months.map((m) => <option key={m} value={m}>{new Date(m + "-15").toLocaleDateString("en-US", { month: "long", year: "numeric" })}</option>)}
@@ -60,7 +66,7 @@ export function Completed() {
         {canMark && <div className="card kpi"><div className="l">Not yet in NetSuite</div><div className="v">{notEntered}</div></div>}
       </div>
       {jobs.length === 0 ? (
-        <div className="card empty-state">No approved jobs yet.</div>
+        <div className="card empty-state">{search.trim() ? "No completed jobs match that search." : "No approved jobs yet."}</div>
       ) : (
         <div className="card table-wrap">
           <table>
