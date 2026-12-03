@@ -52,29 +52,47 @@ x0, y0 = (W - state_w) / 2, 40
 def P(lng, lat): return (x0 + (lng - lng_l) * cosl * k, y0 + (lat_top - lat) * k)
 state_d = "M" + " L".join(f"{x:.1f},{y:.1f}" for x, y in (P(*p) for p in AL)) + " Z"
 
-# --- Barn (white line art, gambrel "lofted barn" seen from the front corner) ---
-bx, by, bw, bh = x0 + 95, y0 + 40, 280, 190  # box the barn sits in
+# --- Barn (white line art): a gambrel "lofted barn" in a 3/4 view, front gable on the right, long side on the left ---
+bx, by, bw, bh = x0 + 92, y0 + 34, 292, 200  # box the barn sits in
 sw = 9  # stroke width
-fx = bx + bw * 0.52         # front face left edge
-fr = bx + bw                # front face right edge
-eave = by + bh * 0.40       # eave height
+fw = bw * 0.44                    # front (gable end) width
+fx, fr = bx + bw - fw, bx + bw    # front face left/right
 base = by + bh
+eave = by + bh * 0.44             # top of the walls
+brk = by + bh * 0.16              # where the roof changes pitch (gambrel break)
+ridge = by + bh * 0.02
 mid = (fx + fr) / 2
-front = [  # gambrel gable end
-    (fx, base), (fx, eave), (fx + (fr - fx) * 0.14, by + bh * 0.13), (mid, by), (fr - (fr - fx) * 0.14, by + bh * 0.13), (fr, eave), (fr, base),
-]
+inset = fw * 0.15                 # how far in the break sits from the wall
+# Front gable end
+front = [(fx, base), (fx, eave), (fx + inset, brk), (mid, ridge), (fr - inset, brk), (fr, eave), (fr, base)]
 front_d = "M" + " L".join(f"{x:.1f},{y:.1f}" for x, y in front) + " Z"
-side_d = (f"M{fx:.1f},{eave:.1f} L{bx:.1f},{eave + bh*0.10:.1f} L{bx:.1f},{base:.1f} L{fx:.1f},{base:.1f} "
-          f"M{fx + (fr - fx) * 0.14:.1f},{by + bh*0.13:.1f} L{bx + bw*0.02:.1f},{by + bh*0.27:.1f} L{bx:.1f},{eave + bh*0.10:.1f}")
-# loft window and double doors with panes
-lw = (fr - fx) * 0.30
-loft = f'<rect x="{mid - lw/2:.1f}" y="{by + bh*0.16:.1f}" width="{lw:.1f}" height="{bh*0.15:.1f}"/>'
-dw, dt = (fr - fx) * 0.62, eave + bh * 0.06
+# The long side recedes to the left and slightly up (oblique view). Every roof line runs back by the same offset.
+vx, vy = -(bw - fw) + 6, -bh * 0.07
+def back(x, y): return (x + vx, y + vy)
+over = 7  # roof overhang past the walls
+roof_pts = [(fx - over * 0.6, eave + over * 0.5), (fx + inset, brk), (mid, ridge)]
+lines = []
+for (x, y) in roof_pts:  # eave, gambrel break and ridge lines running back along the side
+    bxp, byp = back(x, y)
+    lines.append(f"M{x:.1f},{y:.1f} L{bxp:.1f},{byp:.1f}")
+# back edge of the roof (the far gable outline as seen past the side)
+be = [back(*p) for p in roof_pts]
+lines.append("M" + " L".join(f"{x:.1f},{y:.1f}" for x, y in be))
+# side wall: back corner post and the ground line
+bwx, bwy = back(fx, eave)
+lines.append(f"M{bwx + over*0.6:.1f},{bwy + 2:.1f} L{bwx + over*0.6:.1f},{base:.1f} L{fx:.1f},{base:.1f}")
+# small overhang trim on the front gable
+trim = f"M{fx - over:.1f},{eave + over:.1f} L{fx + inset - 2:.1f},{brk - 3:.1f} L{mid:.1f},{ridge - 6:.1f} L{fr - inset + 2:.1f},{brk - 3:.1f} L{fr + over:.1f},{eave + over:.1f}"
+side_d = " ".join(lines)
+# Loft window, and double doors with a center seam and panes
+lw = fw * 0.30
+loft = f'<rect x="{mid - lw/2:.1f}" y="{brk + bh*0.02:.1f}" width="{lw:.1f}" height="{bh*0.13:.1f}" rx="1.5"/>'
+dw, dt = fw * 0.60, eave + bh * 0.08
 dl = mid - dw / 2
 doors = (f'<rect x="{dl:.1f}" y="{dt:.1f}" width="{dw:.1f}" height="{base - dt:.1f}"/>'
          f'<path d="M{mid:.1f},{dt:.1f} V{base:.1f} M{dl:.1f},{dt + (base-dt)*0.36:.1f} H{dl+dw:.1f} M{dl:.1f},{dt + (base-dt)*0.68:.1f} H{dl+dw:.1f}"/>')
 barn = (f'<g fill="none" stroke="#fff" stroke-width="{sw}" stroke-linejoin="round" stroke-linecap="round">'
-        f'<path d="{front_d}"/><path d="{side_d}"/>{loft}{doors}</g>')
+        f'<path d="{side_d}"/><path d="{front_d}"/><path d="{trim}" stroke-width="{sw*0.7:.1f}"/>{loft}{doors}</g>')
 
 # --- Lettering ---
 l1, _ = text_path("MID SOUTH", 60, y0 + 400, 128, 880, tracking=0.04)
