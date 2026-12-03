@@ -629,3 +629,9 @@ tr.total-row td { border-top: 2px solid var(--line); font-weight: 650; }
 .ld-foot-logo { width: 150px; height: auto; }
 .ld-foot-info { display: flex; flex-direction: column; gap: 6px; }
 .ld-phone { font-size: 20px; font-weight: 800; color: var(--ink); text-decoration: none; }
+/* Pipeline job-type filter */
+.type-filter { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
+.tf-chip { border: 1.5px solid transparent; border-radius: 999px; padding: 3px 9px; font-size: 12px; font-weight: 650; cursor: pointer; }
+.tf-chip:not([class*="jt-"]) { background: #f2f4f7; color: var(--ink); }
+.tf-chip.on { border-color: currentColor; box-shadow: 0 0 0 1px currentColor inset; }
+.tf-chip:not(.on) { opacity: .85; }

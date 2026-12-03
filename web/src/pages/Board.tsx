@@ -42,6 +42,9 @@ export function Board({ me }: { me: Me }) {
   const [err, setErr] = useState<unknown>(null);
   const [menu, setMenu] = useState<{ job: OfficeJob; x: number; y: number } | null>(null);
   const [search, setSearch] = useState("");
+  // Pipeline job-type filter (remembered on this computer).
+  const [typeFilter, setTypeFilter] = useState<JobType | "">(() => { try { return (localStorage.getItem("pipeType") as JobType) || ""; } catch { return ""; } });
+  const pickType = (t: JobType | "") => { setTypeFilter(t); try { localStorage.setItem("pipeType", t); } catch { /* private mode */ } };
   const [flash, setFlash] = useState<string | null>(null);
   const [dropAt, setDropAt] = useState<{ day: string; index: number } | null>(null);
   const [driverFilter, setDriverFilter] = useState<string>(() => { try { return localStorage.getItem("driverFilter") ?? ""; } catch { return ""; } });
@@ -136,9 +139,13 @@ export function Board({ me }: { me: Me }) {
   // INV Hauls never sit in the pipeline; they go straight on the calendar.
   const allPipeline = pipelineRaw.filter((j) => j.jobType !== "inv_haul");
   const missingNs = [...allPipeline, ...scheduled].filter((j) => j.missingFromNetsuiteAt && j.stage !== "submitted" && j.stage !== "approved");
+  const typeCounts = new Map<JobType, number>();
+  for (const j of allPipeline) typeCounts.set(j.jobType, (typeCounts.get(j.jobType) ?? 0) + 1);
+  const activeType = typeFilter && typeCounts.has(typeFilter) ? typeFilter : "";
+  const byType = activeType ? allPipeline.filter((j) => j.jobType === activeType) : allPipeline;
   const pipeline = search.trim()
-    ? allPipeline.filter((j) => matchesSearch(j, search)).sort((a, b) => searchRank(b, search) - searchRank(a, search))
-    : allPipeline;
+    ? byType.filter((j) => matchesSearch(j, search)).sort((a, b) => searchRank(b, search) - searchRank(a, search))
+    : byType;
   // Calendar (any week) and recently finished jobs that match the same search.
   const calHits = search.trim().length >= 2
     ? (searchable.data ?? []).filter((j) => matchesSearch(j, search))
@@ -364,7 +371,7 @@ export function Board({ me }: { me: Me }) {
       <div className="board">
         <section className={`pipe${dropTarget === "pipeline" ? " drop" : ""}`} {...dropProps("pipeline")}>
           <div className="row" style={{ marginBottom: 10 }}>
-            <h2>Pipeline <span className="muted">({search.trim() ? `${pipeline.length} of ${allPipeline.length}` : allPipeline.length})</span></h2>
+            <h2>Pipeline <span className="muted">({search.trim() || activeType ? `${pipeline.length} of ${allPipeline.length}` : allPipeline.length})</span></h2>
             {canEdit && (
               <div className="row-wrap" style={{ gap: 6 }}>
                 <button
@@ -378,6 +385,16 @@ export function Board({ me }: { me: Me }) {
               </div>
             )}
           </div>
+          {typeCounts.size > 1 && (
+            <div className="type-filter" role="group" aria-label="Filter the pipeline by job type">
+              <button className={`tf-chip${!activeType ? " on" : ""}`} onClick={() => pickType("")}>All {allPipeline.length}</button>
+              {JOB_TYPES.filter((t) => typeCounts.has(t)).map((t) => (
+                <button key={t} className={`tf-chip jt-${t}${activeType === t ? " on" : ""}`} onClick={() => pickType(activeType === t ? "" : t)}>
+                  {jobTypeLabel(t)} {typeCounts.get(t)}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="pipe-search">
             <input type="search" value={search} onChange={(e) => setSearch(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") { const first = [...calHits, ...pipeline].sort((a, b) => searchRank(b, search) - searchRank(a, search))[0]; if (first && search.trim()) openHit(first); } }}
