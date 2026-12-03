@@ -637,3 +637,55 @@ tr.total-row td { border-top: 2px solid var(--line); font-weight: 650; }
 .tf-chip:not(.on) { opacity: .85; }
 .pipe-tools { margin-bottom: 8px; }
 .type-select { width: 100%; padding: 8px 10px; font-weight: 650; font-size: 13.5px; border-radius: 10px; }
+
+/* ---------- Office app on phones ---------- */
+.side-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.menu-btn { display: none; position: relative; background: rgba(255,255,255,.14); color: #fff; border: 0; border-radius: 10px; width: 44px; height: 40px; font-size: 20px; cursor: pointer; }
+.menu-dot { position: absolute; top: -4px; right: -4px; background: #fff; color: var(--brand); font-size: 11px; font-weight: 800; border-radius: 99px; padding: 0 6px; line-height: 18px; }
+.mobile-switch { display: none; }
+.pipe-toggle { display: none; }
+@media (max-width: 900px) {
+  .side { position: sticky; top: 0; z-index: 30; flex-direction: column; align-items: stretch; flex-wrap: nowrap; padding: 10px 14px; gap: 0; }
+  .side-top { width: 100%; }
+  .menu-btn { display: inline-flex; align-items: center; justify-content: center; }
+  .side nav, .side .who { display: none; }
+  .side.menu-open nav { display: flex; flex-direction: column; margin-top: 10px; }
+  .side.menu-open nav a { padding: 12px 12px; font-size: 16px; }
+  .side.menu-open .who { display: flex; gap: 10px; align-items: center; margin: 10px 0 4px; padding-top: 10px; border-top: 1px solid #ffffff33; }
+  .main { padding: 14px 12px; }
+  .top h1 { font-size: 20px; }
+  .top .muted { font-size: 13px; }
+  .top > div:last-child:not(:first-child) { width: 100%; }
+  .top input[type="search"], .top select { width: 100% !important; }
+
+  /* Schedule on a phone: today's calendar, then the map, then the pipeline folded up at the bottom */
+  .board { display: flex; flex-direction: column; }
+  .board .right-col { order: 1; }
+  .board .pipe-toggle { order: 2; }
+  .board .pipe { order: 3; display: none; }
+  .board.pipe-open .pipe { display: block; }
+  .pipe-toggle { display: flex; justify-content: space-between; align-items: center; width: 100%; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--line); background: #fff; font-size: 16px; font-weight: 650; color: var(--ink); cursor: pointer; }
+  .pipe-toggle span:last-child { color: var(--pri); font-size: 14px; }
+  .day.past { display: none; }
+  .board-legend-calls { display: none !important; }
+  .top .muted:has(+ *), .map-head .muted.small { display: none; }
+  .map-head .btn.small { display: none; }
+  .right-col .map-canvas { height: 300px; }
+  /* Totals: compact */
+  .kpis { gap: 8px; }
+  .kpi { padding: 10px 12px; }
+  .kpi .v { font-size: 19px; }
+
+  /* Tables become cards */
+  .cards-on-phone table, .cards-on-phone tbody, .cards-on-phone tr, .cards-on-phone td { display: block; width: 100%; }
+  .cards-on-phone thead { display: none; }
+  .cards-on-phone tr { border-bottom: 1px solid var(--line); padding: 10px 12px; }
+  .cards-on-phone td { border: 0; padding: 3px 0; display: flex; justify-content: flex-end; align-items: center; gap: 6px; text-align: right; }
+  .cards-on-phone td::before { content: attr(data-label); color: var(--mute); font-size: 12.5px; font-weight: 600; text-align: left; flex: none; margin-right: auto; }
+  .cards-on-phone td[data-label="Customer"] { font-size: 16px; }
+  .cards-on-phone td[data-label="Customer"]::before { content: none; }
+  .cards-on-phone td[data-label="Customer"] b { text-align: left; }
+
+  /* Job panel: full screen */
+  .drawer { width: 100%; padding: 14px 12px; }
+}

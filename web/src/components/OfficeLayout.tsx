@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { NavLink, Outlet } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { ROLE_LABELS, type Me, type OfficeJob } from "../../../shared/domain";
 import { api } from "../api";
 import { Logo } from "./bits";
@@ -19,6 +20,12 @@ export function OfficeLayout({ me }: { me: Me }) {
   const inquiries = useInquiries(me.permissions.editSchedule);
   const newInq = (inquiries.data ?? []).filter((i) => i.status === "new").length;
 
+  // Phones: the menu folds into a ☰ button and closes after picking a page.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const loc = useLocation();
+  useEffect(() => setMenuOpen(false), [loc.pathname]);
+  const alerts = newInq + (pending.data?.length ?? 0);
+
   async function logout() {
     await api.post("/logout");
     qc.clear();
@@ -27,8 +34,13 @@ export function OfficeLayout({ me }: { me: Me }) {
 
   return (
     <div className="office">
-      <aside className="side">
-        <Logo light />
+      <aside className={`side${menuOpen ? " menu-open" : ""}`}>
+        <div className="side-top">
+          <Logo light />
+          <button className="menu-btn" aria-expanded={menuOpen} aria-label="Menu" onClick={() => setMenuOpen((v) => !v)}>
+            {menuOpen ? "✕" : "☰"}{!menuOpen && alerts > 0 && <span className="menu-dot">{alerts}</span>}
+          </button>
+        </div>
         <nav>
           <NavLink to="/" end>Schedule</NavLink>
           {me.permissions.editSchedule && (

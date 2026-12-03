@@ -42,6 +42,8 @@ export function Board({ me }: { me: Me }) {
   const [err, setErr] = useState<unknown>(null);
   const [menu, setMenu] = useState<{ job: OfficeJob; x: number; y: number } | null>(null);
   const [search, setSearch] = useState("");
+  // Phones: calendar and map first; the pipeline folds into a bar at the bottom.
+  const [pipeOpen, setPipeOpen] = useState(false);
   // Pipeline job-type filter (remembered on this computer).
   const [typeFilter, setTypeFilter] = useState<JobType | "">(() => { try { return (localStorage.getItem("pipeType") as JobType) || ""; } catch { return ""; } });
   const pickType = (t: JobType | "") => { setTypeFilter(t); try { localStorage.setItem("pipeType", t); } catch { /* private mode */ } };
@@ -339,8 +341,10 @@ export function Board({ me }: { me: Me }) {
           </button>
         ))}
         {drivers.length === 0 && <span>No drivers yet{me.permissions.manageTeam ? " (add them on the Team page)" : ""}</span>}
-        <b style={{ marginLeft: 10 }}>Calls:</b>
-        {CALL_STATUSES.map((s) => <CallPill key={s} status={s} />)}
+        <span className="board-legend-calls row-wrap" style={{ gap: 8 }}>
+          <b style={{ marginLeft: 10 }}>Calls:</b>
+          {CALL_STATUSES.map((s) => <CallPill key={s} status={s} />)}
+        </span>
       </div>
       {newInquiries.length > 0 && (
         <div className="inq-banner">
@@ -371,7 +375,10 @@ export function Board({ me }: { me: Me }) {
       )}
       <ErrorText error={err} />
 
-      <div className="board">
+      <div className={`board${pipeOpen ? " pipe-open" : ""}`}>
+        <button className="pipe-toggle" onClick={() => setPipeOpen((v) => !v)} aria-expanded={pipeOpen}>
+          <span>📋 Pipeline <b>({allPipeline.length})</b></span><span>{pipeOpen ? "Hide ▴" : "Show ▾"}</span>
+        </button>
         <section className={`pipe${dropTarget === "pipeline" ? " drop" : ""}`} {...dropProps("pipeline")}>
           <div className="row" style={{ marginBottom: 10 }}>
             <h2>Pipeline <span className="muted">({search.trim() || activeType ? `${pipeline.length} of ${allPipeline.length}` : allPipeline.length})</span></h2>
@@ -447,7 +454,7 @@ export function Board({ me }: { me: Me }) {
             const items = itemsFor(d, true);
             const jobCount = items.filter((x) => x.kind === "job").length;
             return (
-              <section key={d} data-drop={d} className={`day${d === today ? " today" : ""}${dropTarget === d ? " drop" : ""}${mapDay === d ? " map-on" : ""}`} {...dropProps(d)}>
+              <section key={d} data-drop={d} className={`day${d === today ? " today" : ""}${d < today ? " past" : ""}${dropTarget === d ? " drop" : ""}${mapDay === d ? " map-on" : ""}`} {...dropProps(d)}>
                 <h3 style={{ position: "relative" }}>
                   {dayMenu === d && (
                     <div className="day-menu" role="menu" style={{ left: menuPos.x, top: menuPos.y }} onMouseDown={(e) => e.stopPropagation()}>

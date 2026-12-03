@@ -68,25 +68,25 @@ export function Completed() {
       {jobs.length === 0 ? (
         <div className="card empty-state">{search.trim() ? "No completed jobs match that search." : "No approved jobs yet."}</div>
       ) : (
-        <div className="card table-wrap">
+        <div className="card table-wrap cards-on-phone">
           <table>
             <thead><tr><th>Job date</th><th>Customer</th><th>Type</th><th>Serial #</th><th>Driver</th><th>Collected</th><th>Expense</th><th>Photos</th>{canMark && <th>In NetSuite</th>}</tr></thead>
             <tbody>
               {jobs.map((j) => (
                 <tr key={j.id} className="clickable" onClick={() => setOpen(j.id)}>
-                  <td>{j.scheduledDate ? fmtDay(j.scheduledDate, { month: "numeric", day: "numeric" }) : "—"}</td>
-                  <td><b>{j.customerName}</b></td>
-                  <td><JobTypePill type={j.jobType} /></td>
-                  <td>{j.serial}</td>
-                  <td><i className="dot" style={{ background: j.driverColor ?? "#999" }} /> {j.driverName}</td>
-                  <td>{j.collectedCents ? <>{usd(j.collectedCents)}<div className="muted small">{j.collectedMethod ?? ""}</div></> : <span className="muted">—</span>}</td>
-                  <td>
+                  <td data-label="Job date">{j.scheduledDate ? fmtDay(j.scheduledDate, { month: "numeric", day: "numeric" }) : "—"}</td>
+                  <td data-label="Customer"><b>{j.customerName}</b></td>
+                  <td data-label="Type"><JobTypePill type={j.jobType} /></td>
+                  <td data-label="Serial #">{j.serial}</td>
+                  <td data-label="Driver"><i className="dot" style={{ background: j.driverColor ?? "#999" }} /> {j.driverName}</td>
+                  <td data-label="Collected">{j.collectedCents ? <>{usd(j.collectedCents)}<div className="muted small">{j.collectedMethod ?? ""}</div></> : <span className="muted">—</span>}</td>
+                  <td data-label="Expense">
                     {j.jobType === "private_move" ? <span className="muted">Not expensed</span> : <b>{usd(sum(j))}</b>}
                     {(j.expenses?.length ?? 0) > 1 && <div className="muted small">{j.expenses!.map((e) => (e.kind === "fuel" ? `fuel ${usd(e.amountCents)}` : usd(e.amountCents))).join(" + ")}</div>}
                   </td>
-                  <td onClick={(e) => e.stopPropagation()}>{j.photos.length ? <Link to={`/photos/${j.id}`}>🖼 Photos ({j.photos.length})</Link> : <span className="muted">—</span>}</td>
+                  <td data-label="Photos" onClick={(e) => e.stopPropagation()}>{j.photos.length ? <Link to={`/photos/${j.id}`}>🖼 Photos ({j.photos.length})</Link> : <span className="muted">—</span>}</td>
                   {canMark && (
-                    <td onClick={(e) => e.stopPropagation()}>
+                    <td data-label="In NetSuite" onClick={(e) => e.stopPropagation()}>
                       <label className="checkbox small">
                         <input type="checkbox" aria-label={`In NetSuite: ${j.customerName}`} checked={!!j.expenses?.[0]?.enteredAt} onChange={(e) => entered.mutate({ id: j.id, entered: e.target.checked })} />
                         {j.expenses?.[0]?.enteredAt ? "Entered" : "Not yet"}
