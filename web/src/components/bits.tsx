@@ -5,9 +5,9 @@ import { callLabel, compressImage, jobTypeLabel } from "../util";
 export function Logo({ light = false }: { light?: boolean }) {
   return (
     <span className="logo" style={{ color: light ? "#fff" : "var(--ink)" }}>
-      <img src="/icon.svg" alt="" width={28} height={28} />
+      <img src="/img/logo-icon.svg" alt="" width={28} height={28} style={{ background: "#fff", borderRadius: 6, padding: 2 }} />
       <span>
-        Midsouth <b>Hauling</b>
+        Mid South <b>Hauling</b>
       </span>
     </span>
   );
