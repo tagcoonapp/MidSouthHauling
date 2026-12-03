@@ -44,10 +44,19 @@ importRoutes.post("/", async (c) => {
   if (rows.length > 300) return c.json({ error: "Up to 300 jobs at a time." }, 400);
 
   const { results: existing } = await c.env.DB.prepare(
-    "SELECT id, customer_name, city, serial, stage, job_type, scheduled_date, created_at, missing_from_netsuite_at, address, phone, tlo_notes, balance_cents FROM jobs ORDER BY created_at DESC",
-  ).all<Existing>();
-  const bySerial = new Map<string, Existing>();
-  for (const e of existing) { const k = normSerialKey(e.serial); if (k && !bySerial.has(k)) bySerial.set(k, e); }
+    `SELECT j.id, j.customer_name, j.city, j.serial, j.stage, j.job_type, j.scheduled_date, j.created_at, j.missing_from_netsuite_at, j.address, j.phone, j.tlo_notes, j.balance_cents,
+       (SELECT MAX(entered_at) FROM expenses x WHERE x.job_id = j.id) AS entered_at
+     FROM jobs j ORDER BY j.created_at DESC`,
+  ).all<Existing & { entered_at: string | null }>();
+  // A serial match only means "same task" while that job is still open here, or approved but not yet entered in NetSuite.
+  // A finished, entered job with the same serial is new work on the same building (a repo of a delivered building, a resale…).
+  const bySerial = new Map<string, Existing & { entered_at: string | null }>();
+  for (const e of existing) {
+    const k = normSerialKey(e.serial);
+    if (!k || bySerial.has(k)) continue;
+    const open = e.stage === "pipeline" || e.stage === "scheduled" || e.stage === "submitted" || (e.stage === "approved" && !e.entered_at);
+    if (open) bySerial.set(k, e);
+  }
   const byName = new Map<string, Existing>();
   for (const e of existing) {
     if (e.stage !== "pipeline" && e.stage !== "scheduled") continue;
@@ -73,7 +82,11 @@ importRoutes.post("/", async (c) => {
     const lotOf = (name: string) => nameKey(lotFromName(name));
     const nameOk = byNameHit && (!r.lot || !lotOf(byNameHit.customer_name) || lotOf(byNameHit.customer_name) === nameKey(r.lot))
       && (!sk || !normSerialKey(byNameHit.serial));
-    const match = sk ? bySerial.get(sk) ?? (nameOk ? byNameHit : undefined) : nameOk ? byNameHit : undefined;
+    // Same building but a different kind of job (e.g. a repo after a delivery) is a new task.
+    const serialHit = sk ? bySerial.get(sk) : undefined;
+    const sameKind = (a: string, b: string) => a === b || (["repo", "attempted_repo"].includes(a) && ["repo", "attempted_repo"].includes(b));
+    const serialMatch = serialHit && (serialHit.stage !== "approved" || sameKind(serialHit.job_type, r.jobType)) ? serialHit : undefined;
+    const match = sk ? serialMatch ?? (nameOk ? byNameHit : undefined) : nameOk ? byNameHit : undefined;
     if (!match) return { ...r, status: "new", reason: "" };
     matched.add(match.id);
     const fills = fillsFor(match, r);
