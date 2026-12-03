@@ -38,6 +38,11 @@ export function addressLine(address: string, city: string): string {
   return a.toLowerCase().includes(c.toLowerCase()) ? a : `${a}, ${c}`;
 }
 
+/** Drivers: directions in Apple Maps (opens the Maps app on iPhone; the Apple Maps website elsewhere). */
+export function appleMapsUrl(address: string, city: string): string {
+  return `https://maps.apple.com/?daddr=${encodeURIComponent(addressLine(address, city))}&dirflg=d`;
+}
+
 export function mapsUrl(address: string, city: string): string {
   return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(addressLine(address, city))}`;
 }

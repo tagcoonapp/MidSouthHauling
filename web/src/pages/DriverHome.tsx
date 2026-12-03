@@ -3,7 +3,7 @@ import { Link, NavLink, useNavigate } from "react-router-dom";
 import type { CalendarNote, DriverJob, Me } from "../../../shared/domain";
 import { api } from "../api";
 import { CallPill, JobTypePill, StagePill, TeamHaulBanner } from "../components/bits";
-import { addDays, fmtDateTime, fmtDay, mapsUrl, weekStart, addressLine } from "../util";
+import { addDays, fmtDateTime, fmtDay, appleMapsUrl, weekStart, addressLine } from "../util";
 import { centroid, useWeather, WeatherBadge } from "../weather";
 
 type Tab = "today" | "week" | "log";
@@ -51,13 +51,13 @@ function JobCard({ job, me }: { job: DriverJob; me: Me }) {
         {job.stage === "scheduled" ? <CallPill status={job.callStatus} /> : <StagePill stage={job.stage} />}
       </div>
       {(job.address || job.city) ? (
-        <a className="map-link big" href={mapsUrl(job.address, job.city)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
+        <a className="map-link big" href={appleMapsUrl(job.address, job.city)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
           📍 {addressLine(job.address, job.city)}
         </a>
       ) : <div className="muted small">No address</div>}
       {(job.address || job.city || job.phone) && job.stage === "scheduled" && (
         <div className="card-actions" onClick={(e) => e.stopPropagation()}>
-          {(job.address || job.city) && <a className="card-act map" href={mapsUrl(job.address, job.city)} target="_blank" rel="noreferrer">📍 Directions</a>}
+          {(job.address || job.city) && <a className="card-act map" href={appleMapsUrl(job.address, job.city)} target="_blank" rel="noreferrer">📍 Directions</a>}
           {job.phone.replace(/[^\d+]/g, "") && <a className="card-act call" href={`tel:${job.phone.replace(/[^\d+]/g, "")}`}>📞 {job.phone}</a>}
         </div>
       )}

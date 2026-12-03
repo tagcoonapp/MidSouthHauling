@@ -5,7 +5,7 @@ import { DRIVER_QUESTIONS, JOB_TYPES, KEPT_PAID_TO, KEPT_PAID_TO_LABELS, PAYMENT
 import { api } from "../api";
 import { ErrorText, JobTypePill, PhotoGrid, StagePill, TeamHaulBanner } from "../components/bits";
 import { useMe } from "../App";
-import { fmtDay, jobTypeLabel, mapsUrl, addressLine } from "../util";
+import { fmtDay, jobTypeLabel, appleMapsUrl, addressLine } from "../util";
 
 type WorkBody = { jobType?: JobType; driverNotes?: string; reportedCustomerName?: string; miles?: number | null; lotTakenTo?: string; collected?: string | null; collectedMethod?: PaymentMethod | null; collectedRef?: string; keptPaidInFull?: boolean; keptPaidTo?: KeptPaidTo | null; attemptReason?: string };
 const usd = (c: number) => (c / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
@@ -102,7 +102,7 @@ export function DriverJobPage() {
           {/* The two things a driver needs most: big buttons to navigate and to call. */}
           <div className="contact-actions">
             {job.address || job.city ? (
-              <a className="contact-btn map" href={mapsUrl(job.address, job.city)} target="_blank" rel="noreferrer">
+              <a className="contact-btn map" href={appleMapsUrl(job.address, job.city)} target="_blank" rel="noreferrer">
                 <span className="cb-icon">📍</span>
                 <span><span className="cb-main">{addressLine(job.address, job.city)}</span><span className="cb-sub">Tap for directions</span></span>
               </a>
@@ -138,7 +138,7 @@ export function DriverJobPage() {
                 <div className="note-box tlo">
                   <b>Other addresses (TLO):</b>
                   {job.tloNotes.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((l, i) => (
-                    <a key={i} className="map-link big" href={mapsUrl(l, "")} target="_blank" rel="noreferrer">📍 {l}</a>
+                    <a key={i} className="map-link big" href={appleMapsUrl(l, "")} target="_blank" rel="noreferrer">📍 {l}</a>
                   ))}
                 </div>
               )}
