@@ -15,7 +15,7 @@ export function DriverFuel({ me }: { me: Me }) {
   const list = useQuery({ queryKey: ["my-fuel"], queryFn: () => api.get<FuelReceipt[]>("/fuel/mine"), refetchInterval: (q) => (q.state.data?.some((r) => r.aiStatus === "reading") ? 4000 : false) });
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
-  const [f, setF] = useState({ date: todayLocal(), gallons: "", odometer: "", amount: "" });
+  const [f, setF] = useState({ date: todayLocal(), gallons: "", odometer: "", amount: "", isDef: false });
   const [done, setDone] = useState(false);
   const input = useRef<HTMLInputElement>(null);
 
@@ -24,13 +24,14 @@ export function DriverFuel({ me }: { me: Me }) {
       const fd = new FormData();
       if (file) fd.append("file", await compressImage(file));
       fd.append("date", f.date);
-      fd.append("gallons", f.gallons);
+      if (!f.isDef) fd.append("gallons", f.gallons);
+      if (f.isDef) fd.append("isDef", "1");
       fd.append("odometer", f.odometer);
       if (f.amount) fd.append("amount", f.amount);
       return api.post<FuelReceipt>("/fuel", fd);
     },
     onSuccess: () => {
-      setFile(null); setPreview(null); setF({ date: todayLocal(), gallons: "", odometer: "", amount: "" }); setDone(true);
+      setFile(null); setPreview(null); setF({ date: todayLocal(), gallons: "", odometer: "", amount: "", isDef: false }); setDone(true);
       qc.invalidateQueries({ queryKey: ["my-fuel"] });
     },
   });
@@ -44,7 +45,7 @@ export function DriverFuel({ me }: { me: Me }) {
     setFile(fl); setDone(false);
     setPreview(URL.createObjectURL(fl));
   };
-  const ready = !!file && f.gallons !== "" && f.odometer !== "";
+  const ready = !!file && f.odometer !== "" && (f.isDef || f.gallons !== "");
   const lastOdo = list.data?.find((r) => r.odometer)?.odometer ?? null;
 
   return (
@@ -62,8 +63,12 @@ export function DriverFuel({ me }: { me: Me }) {
             <button type="button" className="btn big-btn" onClick={() => input.current?.click()}>📷 Take photo of receipt</button>
           )}
           <div className="grid2">
-            <label>Gallons<input value={f.gallons} inputMode="decimal" placeholder="e.g. 42.5" onChange={(e) => setF({ ...f, gallons: e.target.value.replace(/[^\d.]/g, "") })} required /></label>
             <label>Odometer<input value={f.odometer} inputMode="numeric" placeholder={lastOdo ? `last ${lastOdo.toLocaleString()}` : "e.g. 182340"} onChange={(e) => setF({ ...f, odometer: e.target.value.replace(/\D/g, "") })} required /></label>
+            <label className="def-check">
+              <span>DEF?</span>
+              <span className="def-box"><input type="checkbox" checked={f.isDef} onChange={(e) => setF({ ...f, isDef: e.target.checked, gallons: e.target.checked ? "" : f.gallons })} /> This was DEF, not fuel</span>
+            </label>
+            {!f.isDef && <label className="span2">Gallons<input value={f.gallons} inputMode="decimal" placeholder="e.g. 42.5" onChange={(e) => setF({ ...f, gallons: e.target.value.replace(/[^\d.]/g, "") })} required /></label>}
             <label>Date<input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></label>
             <label>Total ($) <span className="muted small">optional</span><input value={f.amount} inputMode="decimal" placeholder="read from photo" onChange={(e) => setF({ ...f, amount: e.target.value.replace(/[^\d.]/g, "") })} /></label>
           </div>
@@ -83,12 +88,12 @@ export function DriverFuel({ me }: { me: Me }) {
         <div key={r.id} className="card job-card fuel-card">
           <div className="row">
             <div>
-              <b>{fmtDay(r.date, { weekday: "short", month: "short", day: "numeric" })}</b>
+              <b>{fmtDay(r.date, { weekday: "short", month: "short", day: "numeric" })}</b>{r.isDef && <span className="def-tag">DEF</span>}
               <div className="muted small">{r.station || (r.aiStatus === "reading" ? "Reading receipt…" : "")}</div>
             </div>
             <div style={{ textAlign: "right" }}>
               <b>{r.amountCents !== null ? usd(r.amountCents) : r.aiStatus === "reading" ? "…" : "—"}</b>
-              <div className="muted small">{r.gallons ?? "—"} gal · {r.odometer?.toLocaleString() ?? "—"} mi</div>
+              <div className="muted small">{r.isDef ? "DEF" : `${r.gallons ?? "—"} gal`} · {r.odometer?.toLocaleString() ?? "—"} mi</div>
             </div>
           </div>
           <div className="row" style={{ marginTop: 8 }}>

@@ -106,3 +106,12 @@ describe("delivery attempt", () => {
     expect(missingDriverAnswers({ ...base, attemptReason: "Customer not home" })).toEqual([]);
   });
 });
+
+describe("DEF receipts", () => {
+  it("don't ask for gallons or call the receipt not-fuel", async () => {
+    const { receiptChecks } = await import("../shared/receipt-read");
+    const read = { isFuelReceipt: false, totalDollars: 24.99, gallons: 2.5, pricePerGallon: null, fuelType: "DEF", station: "Pilot", date: "2026-12-04", unclear: "" };
+    expect(receiptChecks({ amountCents: 2499, gallons: null, date: "2026-12-04", isDef: true }, read)).toEqual([]);
+    expect(receiptChecks({ amountCents: 2499, gallons: null, date: "2026-12-04" }, read)).toContain("No gallons entered");
+  });
+});

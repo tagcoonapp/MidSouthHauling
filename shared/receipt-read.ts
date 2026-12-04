@@ -15,21 +15,22 @@ export type ReceiptRead = z.infer<typeof ReceiptReadSchema>;
 
 export const RECEIPT_READ_SYSTEM = `You read fuel receipts photographed by truck drivers for a building-hauling company.
 Read only what is printed on the receipt or pump. Never guess a number: use null when it isn't legible.
-The total is the final amount charged (after any discount), not the subtotal.`;
+The total is the final amount charged (after any discount), not the subtotal.
+A DEF (diesel exhaust fluid) purchase counts as a fuel receipt.`;
 
 /** Mismatches between what the driver typed and what the photo says. Office only. */
 export function receiptChecks(
-  r: { amountCents: number | null; gallons: number | null; date: string },
+  r: { amountCents: number | null; gallons: number | null; date: string; isDef?: boolean },
   read: ReceiptRead | null,
 ): string[] {
   const out: string[] = [];
   if (r.amountCents === null) out.push("No amount yet");
-  if (r.gallons === null) out.push("No gallons entered");
+  if (r.gallons === null && !r.isDef) out.push("No gallons entered");
   if (!read) return out;
-  if (!read.isFuelReceipt) out.push("Photo doesn't look like a fuel receipt");
+  if (!read.isFuelReceipt && !r.isDef) out.push("Photo doesn't look like a fuel receipt");
   if (read.totalDollars !== null && r.amountCents !== null && Math.abs(Math.round(read.totalDollars * 100) - r.amountCents) > 100)
     out.push(`Receipt total says $${read.totalDollars.toFixed(2)}`);
-  if (read.gallons !== null && r.gallons !== null && Math.abs(read.gallons - r.gallons) > 0.5)
+  if (!r.isDef && read.gallons !== null && r.gallons !== null && Math.abs(read.gallons - r.gallons) > 0.5)
     out.push(`Receipt says ${read.gallons} gal, driver typed ${r.gallons}`);
   if (read.date && /^\d{4}-\d{2}-\d{2}$/.test(read.date) && read.date !== r.date) {
     const days = Math.abs(Date.parse(read.date) - Date.parse(r.date)) / 86_400_000;

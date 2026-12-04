@@ -52,7 +52,7 @@ export async function readReceipt(env: Env, id: string): Promise<void> {
       .prepare(
         `UPDATE fuel_receipts SET ai_status = 'done', ai_error = NULL, ai_result = ?,
            amount_cents = COALESCE(amount_cents, ?),
-           gallons = COALESCE(gallons, ?),
+           gallons = CASE WHEN is_def = 1 THEN NULL ELSE COALESCE(gallons, ?) END,
            station = CASE WHEN station = '' THEN ? ELSE station END
          WHERE id = ?`,
       )

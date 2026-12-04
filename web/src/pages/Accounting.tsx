@@ -72,12 +72,13 @@ export function Accounting() {
     const expensed = r.jobs.reduce((t, j) => t + j.expensedCents, 0);
     const pay = r.jobs.reduce((t, j) => t + (j.payCents ?? 0), 0);
     const payUnset = r.jobs.filter((j) => j.payCents === null && j.driverId).length;
-    const fuel = r.fuel.reduce((t, f) => t + (f.amountCents ?? 0), 0);
-    const gallons = r.fuel.reduce((t, f) => t + (f.gallons ?? 0), 0);
+    const fuel = r.fuel.reduce((t, f) => t + (f.amountCents ?? 0), 0);            // fuel + DEF (all spent at the pump)
+    const def = r.fuel.filter((f) => f.isDef).reduce((t, f) => t + (f.amountCents ?? 0), 0);
+    const gallons = r.fuel.filter((f) => !f.isDef).reduce((t, f) => t + (f.gallons ?? 0), 0);
     const truck = r.truckCosts.reduce((t, c) => t + c.amountCents, 0);
     const miles = Object.values(r.odometerMiles).reduce((t, m) => t + m, 0);
     const jobMiles = r.jobs.reduce((t, j) => t + (j.miles ?? 0), 0);
-    return { expensed, pay, payUnset, fuel, gallons, truck, miles, jobMiles, net: expensed - pay - fuel - truck };
+    return { expensed, pay, payUnset, fuel, def, gallons, truck, miles, jobMiles, net: expensed - pay - fuel - truck };
   }, [r]);
 
   if (!r || !sums) return <div className="muted">{q.isError ? "Couldn't load accounting." : "Loading…"}</div>;
@@ -92,8 +93,8 @@ export function Accounting() {
       dollars(j.payCents), j.payBasis, j.payPaidAt ? j.payPaidAt.slice(0, 10) : "", dollars(j.collectedCents), j.collectedMethod, j.keptPaidTo ? KEPT_PAID_TO_LABELS[j.keptPaidTo] : ""]),
   ]);
   const exportFuel = () => csv(`fuel-${from}-to-${to}.csv`, [
-    ["Date", "Driver", "Station", "Gallons", "Odometer", "Amount", "Notes", "Checks"],
-    ...r.fuel.map((f) => [f.date, f.driverName ?? "", f.station, f.gallons, f.odometer, dollars(f.amountCents), f.notes, (f.checks ?? []).join("; ")]),
+    ["Date", "Driver", "Type", "Station", "Gallons", "Odometer", "Amount", "Notes", "Checks"],
+    ...r.fuel.map((f) => [f.date, f.driverName ?? "", f.isDef ? "DEF" : "Fuel", f.station, f.isDef ? null : f.gallons, f.odometer, dollars(f.amountCents), f.notes, (f.checks ?? []).join("; ")]),
   ]);
   const exportCosts = () => csv(`truck-costs-${from}-to-${to}.csv`, [
     ["Date", "Category", "Vehicle", "Driver", "Vendor", "Description", "Amount"],
@@ -129,7 +130,7 @@ export function Accounting() {
       <div className="kpis">
         <div className="card kpi"><div className="l">Expensed (NetSuite)</div><div className="v">{usd0(sums.expensed)}</div><div className="sub">{r.jobs.length} jobs</div></div>
         <div className="card kpi"><div className="l">Driver pay</div><div className="v">{usd0(sums.pay)}</div>{sums.payUnset > 0 && <div className="sub danger-text">{sums.payUnset} jobs need a pay rate</div>}</div>
-        <div className="card kpi"><div className="l">Fuel</div><div className="v">{usd0(sums.fuel)}</div><div className="sub">{sums.gallons.toFixed(1)} gal{sums.gallons ? ` · ${usd(Math.round(sums.fuel / sums.gallons))}/gal` : ""}</div></div>
+        <div className="card kpi"><div className="l">Fuel</div><div className="v">{usd0(sums.fuel)}</div><div className="sub">{sums.gallons.toFixed(1)} gal{sums.gallons ? ` · ${usd(Math.round((sums.fuel - sums.def) / sums.gallons))}/gal` : ""}{sums.def ? ` · incl. ${usd0(sums.def)} DEF` : ""}</div></div>
         <div className="card kpi"><div className="l">Truck & trailer</div><div className="v">{usd0(sums.truck)}</div><div className="sub">{r.truckCosts.length} entries</div></div>
         <div className={`card kpi${sums.net < 0 ? " neg" : ""}`}><div className="l">Left after costs</div><div className="v">{usd0(sums.net)}</div><div className="sub">expensed − pay − fuel − truck</div></div>
         <div className="card kpi"><div className="l">Miles (odometer)</div><div className="v">{sums.miles.toLocaleString()}</div>
@@ -289,8 +290,8 @@ export function Accounting() {
                   <td onClick={(e) => e.stopPropagation()}>{f.photoUrl ? <a className="thumb-link" href={f.photoUrl} target="_blank" rel="noreferrer"><img src={f.photoUrl} alt="Receipt" loading="lazy" /></a> : <span className="muted">—</span>}</td>
                   <td>{short(f.date)}</td>
                   <td><i className="dot" style={{ background: f.driverColor ?? "#999" }} /> {f.driverName}</td>
-                  <td className="small">{f.station || <span className="muted">—</span>}</td>
-                  <td className="num">{f.gallons ?? "—"}</td>
+                  <td className="small">{f.isDef && <span className="def-tag">DEF</span>} {f.station || <span className="muted">—</span>}</td>
+                  <td className="num">{f.isDef ? <span className="muted">DEF</span> : f.gallons ?? "—"}</td>
                   <td className="num">{f.odometer?.toLocaleString() ?? "—"}</td>
                   <td className="num"><b>{f.amountCents === null ? "—" : usd(f.amountCents)}</b></td>
                   <td className="small">
@@ -352,12 +353,14 @@ function FuelModal({ receipt, drivers, onClose, onSaved }: { receipt: FuelReceip
     station: receipt?.station ?? "",
     notes: receipt?.notes ?? "",
   });
+  const [isDef, setIsDef] = useState(receipt?.isDef ?? false);
   const [file, setFile] = useState<File | null>(null);
   const save = useMutation({
     mutationFn: async () => {
-      if (receipt) return api.patch(`/fuel/${receipt.id}`, f);
+      if (receipt) return api.patch(`/fuel/${receipt.id}`, { ...f, isDef, ...(isDef ? { gallons: "" } : {}) });
       const fd = new FormData();
-      Object.entries(f).forEach(([k, v]) => fd.append(k, v));
+      Object.entries(f).forEach(([k, v]) => { if (!(isDef && k === "gallons")) fd.append(k, v); });
+      if (isDef) fd.append("isDef", "1");
       if (file) fd.append("file", await compressImage(file));
       return api.post("/fuel", fd);
     },
@@ -374,7 +377,8 @@ function FuelModal({ receipt, drivers, onClose, onSaved }: { receipt: FuelReceip
         <div className="grid2">
           <label>Driver<select value={f.driverId} onChange={set("driverId")}>{drivers.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
           <label>Date<input type="date" value={f.date} onChange={set("date")} /></label>
-          <label>Gallons<input value={f.gallons} inputMode="decimal" onChange={set("gallons")} /></label>
+          <label>Gallons<input value={isDef ? "" : f.gallons} disabled={isDef} placeholder={isDef ? "DEF" : ""} inputMode="decimal" onChange={set("gallons")} /></label>
+          <label className="checkbox" style={{ alignSelf: "end" }}><input type="checkbox" checked={isDef} onChange={(e) => setIsDef(e.target.checked)} /> DEF, not fuel</label>
           <label>Odometer<input value={f.odometer} inputMode="numeric" onChange={set("odometer")} /></label>
           <label>Amount ($)<input value={f.amount} inputMode="decimal" onChange={set("amount")} /></label>
           <label>Station<input value={f.station} onChange={set("station")} /></label>

@@ -326,6 +326,8 @@ export interface FuelReceipt {
   amountCents: number | null;
   gallons: number | null;
   odometer: number | null;
+  /** DEF (diesel exhaust fluid), not fuel: no gallons, left out of mpg and price per gallon. */
+  isDef: boolean;
   station: string;
   notes: string;
   photoUrl: string | null;

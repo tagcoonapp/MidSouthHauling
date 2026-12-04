@@ -50,7 +50,7 @@ function checkFile(file: File | null): string | null {
 
 interface FuelRow {
   id: string; driver_id: string; driver_name?: string; driver_color?: string; date: string;
-  amount_cents: number | null; gallons: number | null; odometer: number | null; station: string; notes: string;
+  amount_cents: number | null; gallons: number | null; odometer: number | null; is_def: number; station: string; notes: string;
   photo_key: string | null; ai_status: string | null; ai_error: string | null; ai_result: string | null; created_at: string;
 }
 const FUEL_SELECT = `SELECT f.*, u.name AS driver_name, u.color AS driver_color FROM fuel_receipts f JOIN users u ON u.id = f.driver_id`;
@@ -58,14 +58,14 @@ const FUEL_SELECT = `SELECT f.*, u.name AS driver_name, u.color AS driver_color 
 function toFuel(r: FuelRow, office: boolean): FuelReceipt {
   const out: FuelReceipt = {
     id: r.id, driverId: r.driver_id, driverName: r.driver_name, driverColor: r.driver_color, date: r.date,
-    amountCents: r.amount_cents, gallons: r.gallons, odometer: r.odometer, station: r.station, notes: r.notes,
+    amountCents: r.amount_cents, gallons: r.gallons, odometer: r.odometer, isDef: !!r.is_def, station: r.station, notes: r.notes,
     photoUrl: r.photo_key ? `/api/fuel/${r.id}/photo` : null,
     aiStatus: r.ai_status, aiError: office ? r.ai_error : null, createdAt: r.created_at,
   };
   if (office) {
     let read: ReceiptRead | null = null;
     try { read = r.ai_result ? JSON.parse(r.ai_result) : null; } catch { read = null; }
-    out.checks = receiptChecks({ amountCents: r.amount_cents, gallons: r.gallons, date: r.date }, read);
+    out.checks = receiptChecks({ amountCents: r.amount_cents, gallons: r.gallons, date: r.date, isDef: !!r.is_def }, read);
   }
   return out;
 }
@@ -108,17 +108,19 @@ fuelRoutes.post("/", async (c) => {
   if (gallons === undefined) return c.json({ error: "Gallons must be a number." }, 400);
   if (odometer === undefined) return c.json({ error: "Odometer must be a number." }, 400);
   if (amount === undefined) return c.json({ error: "Amount must be dollars." }, 400);
-  if (!office && (gallons === null || odometer === null)) return c.json({ error: "Enter gallons and the odometer reading." }, 400);
+  const isDef = b.isDef === true || b.isDef === "1" || b.isDef === "true";
+  if (!office && odometer === null) return c.json({ error: "Enter the odometer reading." }, 400);
+  if (!office && !isDef && gallons === null) return c.json({ error: "Enter the gallons (or tick DEF if this was DEF)." }, 400);
   let driverId = user.id;
   if (office && typeof b.driverId === "string" && b.driverId) driverId = b.driverId;
   const id = newId();
   const key = file ? `receipts/fuel/${id}` : null;
   if (file && key) await c.env.FILES.put(key, file.stream(), { httpMetadata: { contentType: file.type } });
   await c.env.DB.prepare(
-    `INSERT INTO fuel_receipts (id, driver_id, date, amount_cents, gallons, odometer, station, notes, photo_key, content_type, ai_status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).bind(id, driverId, date, amount, gallons, odometer === null ? null : Math.round(odometer), text(b.station, 120) ?? "", text(b.notes, 500) ?? "",
-    key, file?.type ?? null, file ? "reading" : null).run();
+    `INSERT INTO fuel_receipts (id, driver_id, date, amount_cents, gallons, odometer, station, notes, photo_key, content_type, ai_status, is_def)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).bind(id, driverId, date, amount, isDef ? null : gallons, odometer === null ? null : Math.round(odometer), text(b.station, 120) ?? "", text(b.notes, 500) ?? "",
+    key, file?.type ?? null, file ? "reading" : null, isDef ? 1 : 0).run();
   if (file) c.executionCtx.waitUntil(readReceipt(c.env, id));
   return c.json(toFuel((await fuelFor(c, id))!, office), 201);
 });
@@ -137,6 +139,7 @@ fuelRoutes.patch("/:id", async (c) => {
     if (v === undefined) return c.json({ error: `${k[0]!.toUpperCase()}${k.slice(1)} must be a number.` }, 400);
     sets.push(`${col} = ?`); vals.push(k === "odometer" && v !== null ? Math.round(v) : v);
   }
+  if (typeof b.isDef === "boolean") { sets.push("is_def = ?"); vals.push(b.isDef ? 1 : 0); if (b.isDef) sets.push("gallons = NULL"); }
   const st = text(b.station, 120); if (st !== undefined) { sets.push("station = ?"); vals.push(st); }
   const nt = text(b.notes, 500); if (nt !== undefined) { sets.push("notes = ?"); vals.push(nt); }
   if (isOffice(c) && typeof b.driverId === "string" && b.driverId) { sets.push("driver_id = ?"); vals.push(b.driverId); }
