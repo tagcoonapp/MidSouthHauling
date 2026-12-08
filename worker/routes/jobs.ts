@@ -252,6 +252,7 @@ jobRoutes.patch("/:id", requirePermission("editSchedule"), async (c) => {
   if (b.jobType !== undefined) {
     const jt: unknown = b.jobType;
     if (!isJobType(jt)) return c.json({ error: "Pick a job type." }, 400);
+    if (jt !== job.job_type && job.stage === "approved") return c.json({ error: "This job is approved. Use \"Edit expense\" to reopen it first." }, 400);
     if (jt !== job.job_type) { set("job_type", jt); events.push(["job_type", `Job type → ${JOB_TYPE_LABELS[jt]}`]); }
   }
   if (b.callStatus !== undefined) {
@@ -629,7 +630,10 @@ jobRoutes.post("/:id/approve", requirePermission("approveExpenses"), async (c) =
   const total = draft.lines.reduce((t, l) => t + l.amountCents, 0);
   // Delivery attempt: the building still needs delivering. Put a fresh copy back in the pipeline as its original type,
   // keeping the original added date (days on us keeps counting) and noting why the last attempt failed.
-  if (job.job_type === "delivery_attempt") {
+  const already = job.job_type === "delivery_attempt"
+    ? await c.env.DB.prepare("SELECT id FROM jobs WHERE reattempt_of = ? LIMIT 1").bind(job.id).first()
+    : null;
+  if (job.job_type === "delivery_attempt" && !already) {
     const newId_ = newId();
     const type = job.planned_job_type && job.planned_job_type !== "delivery_attempt" ? job.planned_job_type : "new";
     const reasonText = (job.attempt_reason || "no reason given").trim();
@@ -650,6 +654,32 @@ jobRoutes.post("/:id/approve", requirePermission("approveExpenses"), async (c) =
     ]);
   }
   await logEvent(c.env.DB, job.id, userId, "approved", recordOnly ? "Approved (recorded only, no expense)" : `Approved $${(total / 100).toFixed(2)}${draft.lines.length > 1 ? ` (${draft.lines.length} expenses)` : ""}`);
+  return respondJob(c, (await getJob(c.env.DB, job.id))!, true);
+});
+
+/**
+ * Reopen an approved job to fix it (wrong job type, serial, miles...): its expenses are removed and it goes back to Pending,
+ * where it can be edited and approved again. If it was already entered in NetSuite, that entry has to be fixed there by hand.
+ */
+jobRoutes.post("/:id/reopen", requirePermission("approveExpenses"), async (c) => {
+  const user = c.get("user");
+  const job = await getJob(c.env.DB, c.req.param("id"));
+  if (!job) return c.json({ error: "Job not found." }, 404);
+  if (job.stage !== "approved") return c.json({ error: "Only approved jobs can be reopened." }, 400);
+  const b = await c.req.json().catch(() => ({}));
+  const exp = await expensesFor(c.env.DB, [job.id]);
+  const entered = exp.some((e) => e.enteredAt);
+  if (entered && !b.force) {
+    return c.json({ error: "This expense is already marked entered in NetSuite. Reopen anyway? You'll need to fix or delete it in NetSuite too.", entered: true }, 409);
+  }
+  const reason = str(b.reason, 300) ?? "";
+  const was = exp.length ? exp.map((e) => `$${(e.amountCents / 100).toFixed(2)}`).join(" + ") : "no expense";
+  await c.env.DB.batch([
+    c.env.DB.prepare("DELETE FROM expenses WHERE job_id = ?").bind(job.id),
+    c.env.DB.prepare("UPDATE jobs SET stage = 'submitted', approved_at = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND stage = 'approved'").bind(job.id),
+  ]);
+  await logEvent(c.env.DB, job.id, user.id, "reopened",
+    `Reopened to edit the expense (was ${JOB_TYPE_LABELS[job.job_type as keyof typeof JOB_TYPE_LABELS]}, ${was}${entered ? ", already in NetSuite" : ""})${reason ? `: ${reason}` : ""}`);
   return respondJob(c, (await getJob(c.env.DB, job.id))!, true);
 });
 

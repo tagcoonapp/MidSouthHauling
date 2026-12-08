@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { KEPT_PAID_TO, KEPT_PAID_TO_LABELS, type OfficeJob } from "../../../shared/domain";
+import { JOB_TYPES, KEPT_PAID_TO, KEPT_PAID_TO_LABELS, type JobType, type OfficeJob } from "../../../shared/domain";
 import { sizeLabel } from "../../../shared/pricing";
 import { api, ApiError } from "../api";
 import { ErrorText, JobTypePill, PhotoGrid } from "../components/bits";
 import { DownloadPhotos } from "../components/DownloadPhotos";
-import { fmtDateTime, fmtDay, money } from "../util";
+import { fmtDateTime, fmtDay, jobTypeLabel, money } from "../util";
 
 /** Scheduler only: submitted jobs with the drafted expense, checks, and Approve / Send back. */
 export function Pending() {
@@ -102,6 +102,7 @@ function PendingCard({ job: j }: { job: OfficeJob }) {
   const qc = useQueryClient();
   const d = j.draft!;
   const [miles, setMiles] = useState(j.miles === null ? "" : String(j.miles));
+  const [serial, setSerial] = useState(j.serial);
   const [lot, setLot] = useState(j.lotTakenTo);
   const [override, setOverride] = useState(j.amountOverrideCents === null ? "" : (j.amountOverrideCents / 100).toFixed(2));
   const [reason, setReason] = useState("");
@@ -123,7 +124,7 @@ function PendingCard({ job: j }: { job: OfficeJob }) {
   const remove = useMutation({ mutationFn: () => api.del(`/jobs/${j.id}`), onSuccess: refresh });
   const total = d.lines.reduce((t, l) => t + l.amountCents, 0);
   const date = j.scheduledDate ? fmtDay(j.scheduledDate, { month: "numeric", day: "numeric", year: "numeric" }) : "";
-  const showMiles = j.jobType === "shop_build" || j.jobType === "repo" || j.jobType === "new" || j.jobType === "used";
+  const showMiles = j.jobType === "shop_build" || j.jobType === "inv_haul" || j.jobType === "repo" || j.jobType === "new" || j.jobType === "used";
 
   return (
     <article className="pad pending-card">
@@ -169,6 +170,14 @@ function PendingCard({ job: j }: { job: OfficeJob }) {
         <div>
           <h3 className="sec-head" style={{ marginTop: 0 }}>Expense details</h3>
           <div className="form grid2" style={{ marginTop: 0 }}>
+            <label>Job type
+              <select value={j.jobType} onChange={(e) => patch.mutate({ jobType: e.target.value as JobType })}>
+                {JOB_TYPES.map((t) => <option key={t} value={t}>{jobTypeLabel(t)}</option>)}
+              </select>
+            </label>
+            <label>Serial #
+              <input value={serial} onChange={(e) => setSerial(e.target.value)} onBlur={() => serial !== j.serial && patch.mutate({ serial })} />
+            </label>
             {showMiles && (
               <label>Miles
                 <input value={miles} inputMode="decimal" onChange={(e) => setMiles(e.target.value)} onBlur={() => miles !== (j.miles === null ? "" : String(j.miles)) && patch.mutate({ miles: miles === "" ? null : Number(miles) })} />

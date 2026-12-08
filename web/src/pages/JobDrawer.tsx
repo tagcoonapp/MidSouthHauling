@@ -38,6 +38,19 @@ export function JobDrawer({ id, me, drivers, onClose }: { id: string; me: Me; dr
     mutationFn: () => api.del(`/jobs/${id}`),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["board"] }); onClose(); },
   });
+  const reopen = useMutation({
+    mutationFn: async () => {
+      const reason = prompt("Reopen this job to fix its expense? It goes back to Pending, where you can change the job type and anything else, then approve it again.\n\nWhat's wrong? (optional)");
+      if (reason === null) return null;
+      try { return await api.post<OfficeJob>(`/jobs/${id}/reopen`, { reason }); }
+      catch (e) {
+        const entered = !!(e as { body?: { entered?: boolean } }).body?.entered;
+        if (!entered) throw e;
+        return confirm((e as Error).message) ? api.post<OfficeJob>(`/jobs/${id}/reopen`, { reason, force: true }) : null;
+      }
+    },
+    onSuccess: (j) => { if (!j) return; after(j); qc.invalidateQueries({ queryKey: ["completed"] }); },
+  });
   const uploadPdf = useMutation({
     mutationFn: (file: File) => { const fd = new FormData(); fd.append("file", file); return api.put<OfficeJob>(`/jobs/${id}/pdf`, fd); },
     onSuccess: after,
@@ -86,7 +99,16 @@ export function JobDrawer({ id, me, drivers, onClose }: { id: string; me: Me; dr
                 <button className="icon-btn" onClick={onClose} aria-label="Close">✕</button>
               </span>
             </div>
-            <ErrorText error={patch.error || del.error || uploadPdf.error} />
+            <ErrorText error={patch.error || del.error || uploadPdf.error || reopen.error} />
+            {job.stage === "approved" && me.permissions.approveExpenses && (
+              <div className="reopen-box">
+                <span>Approved jobs are locked. Wrong job type, serial or amount?</span>
+                <button className="btn small pri" disabled={reopen.isPending} onClick={() => reopen.mutate()}>✏️ Edit expense</button>
+              </div>
+            )}
+            {job.stage === "submitted" && (job.events ?? [])[0]?.kind === "reopened" && (
+              <div className="reopen-box">Reopened: fix what's wrong here, then approve it again on the <Link to="/pending">Pending</Link> page.</div>
+            )}
 
             <section className="drawer-sec details-sec" id="job-details">
               <div className="row"><h3 style={{ margin: 0 }}>✏️ Job details</h3>{canEdit && <span className="muted small">Change any box; it saves when you click away.</span>}</div>
@@ -100,7 +122,7 @@ export function JobDrawer({ id, me, drivers, onClose }: { id: string; me: Me; dr
                 {field("building", "Building")}
                 {me.permissions.viewFinancial && field("balanceCents", `Balance owed (${money(job.balanceCents)})`, { money: true })}
                 <label>Job type
-                  <select value={job.jobType} disabled={!canEdit} onChange={(e) => patch.mutate({ jobType: e.target.value as JobType })}>
+                  <select value={job.jobType} disabled={!canEdit || job.stage === "approved"} onChange={(e) => patch.mutate({ jobType: e.target.value as JobType })}>
                     {JOB_TYPES.map((t) => <option key={t} value={t}>{jobTypeLabel(t)}</option>)}
                   </select>
                 </label>

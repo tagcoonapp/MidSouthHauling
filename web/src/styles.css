@@ -712,3 +712,5 @@ body.pointer-dragging, body.pointer-dragging * { cursor: grabbing !important; us
 /* Driver: add an INV Haul that wasn't on the schedule */
 .add-inv-btn { flex: none; padding: 8px 14px; font-weight: 700; background: #ecfeff; border-color: #a5f3fc; color: #155e75; text-decoration: none; white-space: nowrap; }
 .at-moody-btn { white-space: nowrap; padding: 6px 12px; }
+
+.reopen-box { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 10px 0; padding: 10px 12px; border-radius: 10px; background: #fff7ed; border: 1px solid #fed7aa; font-size: 14px; }
