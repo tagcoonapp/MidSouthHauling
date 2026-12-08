@@ -115,3 +115,16 @@ describe("DEF receipts", () => {
     expect(receiptChecks({ amountCents: 2499, gallons: null, date: "2026-12-04" }, read)).toContain("No gallons entered");
   });
 });
+
+describe("serial style aliases", () => {
+  it("prices UPG/PG as G and UPLG/PLG as LG; an M in place of the U changes nothing", async () => {
+    const { parseSerial } = await import("../shared/pricing");
+    expect(parseSerial("UPG-123456-1020-090124")?.style).toBe("G");
+    expect(parseSerial("PG-123456-1020-090124")?.style).toBe("G");
+    expect(parseSerial("UPLG-123456-1224-090124")?.style).toBe("LG");
+    expect(parseSerial("PLG-123456-1224-090124")?.style).toBe("LG");
+    expect(parseSerial("MPLG-123456-1224-090124")).toEqual({ style: "LG", width: 12, length: 24 });
+    expect(parseSerial("MLBC-123456-1224-090124")).toEqual(parseSerial("ULBC-123456-1224-090124"));
+    expect(parseSerial("UCLC-123456-1224-090124")?.style).toBe("LBC");
+  });
+});
