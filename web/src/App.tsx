@@ -20,6 +20,7 @@ import { Accounting } from "./pages/Accounting";
 import { Landing } from "./pages/Landing";
 import { PrivateMoves } from "./pages/PrivateMoves";
 import { SchedulingNotes } from "./pages/SchedulingNotes";
+import { ShopBuilds } from "./pages/ShopBuilds";
 
 export function useMe() {
   return useQuery({
@@ -82,6 +83,7 @@ export function App() {
         <Route path="/completed" element={<Completed />} />
         {user.permissions.editSchedule && <Route path="/notes" element={<SchedulingNotes />} />}
         {user.permissions.editSchedule && <Route path="/moves" element={<PrivateMoves />} />}
+        {user.permissions.viewPipeline && <Route path="/shop" element={<ShopBuilds />} />}
         {user.permissions.viewFinancial && <Route path="/accounting" element={<Accounting />} />}
         {user.permissions.editSchedule && <Route path="/import" element={<ImportPage />} />}
         <Route path="/photos/:id" element={<JobPhotos />} />

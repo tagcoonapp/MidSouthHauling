@@ -6,6 +6,7 @@ import { api } from "../api";
 import { Logo } from "./bits";
 import { useSchedulingNotes } from "../pages/SchedulingNotes";
 import { useInquiries } from "../pages/PrivateMoves";
+import { useShopBuilds } from "../pages/ShopBuilds";
 
 export function OfficeLayout({ me }: { me: Me }) {
   const qc = useQueryClient();
@@ -19,6 +20,7 @@ export function OfficeLayout({ me }: { me: Me }) {
   const notes = useSchedulingNotes(me.permissions.editSchedule);
   const inquiries = useInquiries(me.permissions.editSchedule);
   const newInq = (inquiries.data ?? []).filter((i) => i.status === "new").length;
+  const shop = useShopBuilds(me.permissions.viewPipeline);
 
   // Phones: the menu folds into a ☰ button and closes after picking a page.
   const [menuOpen, setMenuOpen] = useState(false);
@@ -43,6 +45,9 @@ export function OfficeLayout({ me }: { me: Me }) {
         </div>
         <nav>
           <NavLink to="/" end>Schedule</NavLink>
+          {me.permissions.viewPipeline && (
+            <NavLink to="/shop">Shop builds {shop.data?.waiting.length ? <span className="badge soft">{shop.data.waiting.length}</span> : null}</NavLink>
+          )}
           {me.permissions.editSchedule && (
             <NavLink to="/moves">Private moves {newInq ? <span className="badge">{newInq}</span> : null}</NavLink>
           )}

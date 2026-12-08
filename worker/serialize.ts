@@ -54,6 +54,9 @@ export interface JobRow {
   pay_paid_at?: string | null;
   tlo_notes?: string;
   missing_from_netsuite_at?: string | null;
+  shop_hold?: number;
+  at_moody_at?: string | null;
+  at_moody_by_name?: string | null;
   missed_date?: string | null;
   lat?: number | null;
   lng?: number | null;
@@ -132,6 +135,9 @@ export function toOfficeJob(r: JobRow, photos: PhotoRow[]): OfficeJob {
     lng: r.lng ?? null,
     geoApprox: !!r.geo_approx,
     missingFromNetsuiteAt: r.missing_from_netsuite_at ?? null,
+    shopHold: !!r.shop_hold,
+    atMoodyAt: r.at_moody_at ?? null,
+    atMoodyByName: r.at_moody_by_name ?? null,
     helperDriverId: r.helper_driver_id ?? null,
     helperDriverName: r.helper_name ?? null,
     helperDriverColor: r.helper_color ?? null,

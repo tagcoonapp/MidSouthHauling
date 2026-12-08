@@ -94,6 +94,12 @@ export function lotFromName(name: string): string {
 
 /** Lots that build on site: jobs from these lots are Shop Builds. */
 export const isShopBuildLot = (lot: string | null | undefined) => !!lot && /\b(mize|south\s*fulton|toccoa)\b/i.test(lot);
+export const MOODY_SHOP_LOT = "Moody Shop Build";
+/** Shop builds from Toccoa, South Fulton or Mize wait off the pipeline until someone marks them at Moody. */
+export const holdsForShop = (jobType: string, name: string) =>
+  !["repo", "attempted_repo", "private_move", "inv_haul"].includes(jobType) && isShopBuildLot(lotFromName(name));
+/** "Jade Gibbons | South Fulton" → "Jade Gibbons | Moody Shop Build". */
+export const atMoodyName = (name: string) => `${name.split("|")[0]!.trim()} | ${MOODY_SHOP_LOT}`;
 
 export type MapCategory = "sale" | "shop_build" | "inv_haul" | "repo" | "private_move";
 /** Map pin color group: green New/Used, blue Shop Build (or a shop-build lot), red Repo/Attempted Repo, purple Private Move. */
@@ -291,6 +297,10 @@ export interface OfficeJob extends DriverJob {
   geoApprox: boolean;
   /** Set when the last full NetSuite import didn't list this open job. */
   missingFromNetsuiteAt: string | null;
+  /** Waiting at the shop (not on the pipeline yet). */
+  shopHold: boolean;
+  atMoodyAt: string | null;
+  atMoodyByName: string | null;
   /** Team haul: second driver on the same job. */
   helperDriverId?: string | null;
   helperDriverName?: string | null;

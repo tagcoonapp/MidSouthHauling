@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { JOB_TYPE_LABELS, baseCustomerName, lotFromName } from "../../shared/domain";
+import { JOB_TYPE_LABELS, MOODY_SHOP_LOT, baseCustomerName, holdsForShop, isShopBuildLot, lotFromName } from "../../shared/domain";
 import { importMoody, nameKey, normSerialKey, parseImport, type ImportRow } from "../../shared/import";
 import { newId, requirePermission } from "../auth";
 import type { AppEnv } from "../env";
@@ -79,8 +79,9 @@ importRoutes.post("/", async (c) => {
     const byNameHit = byName.get(`${nameKey(baseCustomerName(r.customerName))}|${nameKey(r.city)}`);
     // A name match only counts when the lots don't disagree (two buildings, two lots = two jobs) and, if both have
     // serials, the serials are the same building.
-    const lotOf = (name: string) => nameKey(lotFromName(name));
-    const nameOk = byNameHit && (!r.lot || !lotOf(byNameHit.customer_name) || lotOf(byNameHit.customer_name) === nameKey(r.lot))
+    // A shop build renamed to "Moody Shop Build" is still the same task as NetSuite's "South Fulton" (or Toccoa, Mize) one.
+    const lotOf = (name: string) => { const l = lotFromName(name); return nameKey(isShopBuildLot(l) || l === MOODY_SHOP_LOT ? "shop" : l); };
+    const nameOk = byNameHit && (!r.lot || !lotOf(byNameHit.customer_name) || lotOf(byNameHit.customer_name) === lotOf(`x | ${r.lot}`))
       && (!sk || !normSerialKey(byNameHit.serial));
     // Same building but a different kind of job (e.g. a repo after a delivery) is a new task.
     const serialHit = sk ? bySerial.get(sk) : undefined;
@@ -118,6 +119,8 @@ importRoutes.post("/", async (c) => {
       ).bind(id, r.customerName.slice(0, 160), r.address.slice(0, 500), r.city.slice(0, 80), r.phone.slice(0, 40), r.serial.slice(0, 60), r.balanceCents, r.jobType, r.notes.slice(0, 2000), order, importMoody(r) ? 1 : 0, user.id, r.tlo.slice(0, 3000)),
       c.env.DB.prepare("INSERT INTO job_events (id, job_id, user_id, kind, detail) VALUES (?, ?, ?, 'created', ?)").bind(newId(), id, user.id, `Imported from NetSuite (${JOB_TYPE_LABELS[r.jobType]})`),
     );
+    // Shop builds wait on the Shop builds tab until someone marks them at Moody.
+    if (holdsForShop(r.jobType, r.customerName.includes("|") ? r.customerName : `${r.customerName} | ${r.lot}`)) stmts.push(c.env.DB.prepare("UPDATE jobs SET shop_hold = 1 WHERE id = ?").bind(id));
   }
   for (const u of updates) {
     const cols = Object.keys(u.fills);

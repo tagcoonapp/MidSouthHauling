@@ -11,6 +11,8 @@ import {
   amountToCollect,
   isPaymentMethod,
   isKeptPaidTo,
+  holdsForShop,
+  atMoodyName,
   missingDriverAnswers,
   NO_EXPENSE,
   permissionsFor,
@@ -32,7 +34,7 @@ export const jobRoutes = new Hono<AppEnv>();
 
 type C = Context<AppEnv>;
 
-const JOB_SELECT = `SELECT j.*, u.name AS driver_name, u.color AS driver_color, h.name AS helper_name, h.color AS helper_color FROM jobs j LEFT JOIN users u ON u.id = j.driver_id LEFT JOIN users h ON h.id = j.helper_driver_id`;
+const JOB_SELECT = `SELECT j.*, u.name AS driver_name, u.color AS driver_color, h.name AS helper_name, h.color AS helper_color, m.name AS at_moody_by_name FROM jobs j LEFT JOIN users u ON u.id = j.driver_id LEFT JOIN users h ON h.id = j.helper_driver_id LEFT JOIN users m ON m.id = j.at_moody_by`;
 
 async function photosForJobs(db: D1Database, ids: string[]): Promise<PhotoRow[]> {
   if (!ids.length) return [];
@@ -132,6 +134,15 @@ function parseBalance(v: unknown): number | null | undefined {
 
 // ---------- Office: board (pipeline + calendar) ----------
 
+jobRoutes.get("/shop-builds", requirePermission("viewPipeline"), async (c) => {
+  const since = new Date(Date.now() - 14 * 86400_000).toISOString();
+  const [waiting, recent] = await Promise.all([
+    c.env.DB.prepare(`${JOB_SELECT} WHERE j.stage = 'pipeline' AND j.shop_hold = 1 ORDER BY j.created_at`).all<JobRow>(),
+    c.env.DB.prepare(`${JOB_SELECT} WHERE j.shop_hold = 0 AND j.at_moody_at >= ? ORDER BY j.at_moody_at DESC LIMIT 50`).bind(since).all<JobRow>(),
+  ]);
+  return c.json({ waiting: waiting.results.map((j) => toOfficeJob(j, [])), recent: recent.results.map((j) => toOfficeJob(j, [])) });
+});
+
 /**
  * Everything on the calendar (any week), for the board's search box.
  * Pipeline jobs aren't included: the board already has them.
@@ -152,7 +163,7 @@ jobRoutes.get("/board", requirePermission("viewPipeline"), async (c) => {
   const from = isIsoDate(c.req.query("from")) ? c.req.query("from")! : today;
   const to = isIsoDate(c.req.query("to")) ? c.req.query("to")! : addDays(from, 6);
   const [pipeline, scheduled] = await Promise.all([
-    c.env.DB.prepare(`${JOB_SELECT} WHERE j.stage = 'pipeline' ORDER BY j.created_at DESC, j.sort_order DESC`).all<JobRow>(),
+    c.env.DB.prepare(`${JOB_SELECT} WHERE j.stage = 'pipeline' AND j.shop_hold = 0 ORDER BY j.created_at DESC, j.sort_order DESC`).all<JobRow>(),
     c.env.DB.prepare(
       `${JOB_SELECT} WHERE j.stage != 'pipeline' AND j.scheduled_date BETWEEN ? AND ? ORDER BY j.scheduled_date, j.sort_order, j.created_at`,
     )
@@ -203,7 +214,9 @@ jobRoutes.post("/", requirePermission("editSchedule"), async (c) => {
       str(b.tloNotes, 3000) ?? "",
     )
     .run();
-  await logEvent(c.env.DB, id, user.id, "created", `Added to pipeline (${JOB_TYPE_LABELS[b.jobType as keyof typeof JOB_TYPE_LABELS]})`);
+  const hold = holdsForShop(b.jobType, customerName);
+  if (hold) await c.env.DB.prepare("UPDATE jobs SET shop_hold = 1 WHERE id = ?").bind(id).run();
+  await logEvent(c.env.DB, id, user.id, "created", hold ? "Added to Shop builds (waiting to get to Moody)" : `Added to pipeline (${JOB_TYPE_LABELS[b.jobType as keyof typeof JOB_TYPE_LABELS]})`);
   return c.json(toOfficeJob((await getJob(c.env.DB, id))!, []), 201);
 });
 
@@ -406,6 +419,36 @@ jobRoutes.get("/:id", async (c) => {
   const job = await getJob(c.env.DB, c.req.param("id"));
   if (!job || !canSee(c.get("user"), job)) return c.json({ error: "Job not found." }, 404);
   return respondJob(c, job, true);
+});
+
+
+// ---------- Shop builds: wait off the pipeline until they're at Moody ----------
+
+jobRoutes.post("/:id/at-moody", requirePermission("editSchedule"), async (c) => {
+  const user = c.get("user");
+  const job = await getJob(c.env.DB, c.req.param("id"));
+  if (!job) return c.json({ error: "Job not found." }, 404);
+  if (job.stage !== "pipeline" || !job.shop_hold) return c.json({ error: "This one is already on the pipeline." }, 400);
+  const name = atMoodyName(job.customer_name);
+  await c.env.DB.prepare(
+    `UPDATE jobs SET shop_hold = 0, at_moody_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), at_moody_by = ?, at_moody_from = customer_name, customer_name = ?,
+     updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND shop_hold = 1`,
+  ).bind(user.id, name, job.id).run();
+  await logEvent(c.env.DB, job.id, user.id, "at_moody", `Marked at Moody by ${user.name}: renamed to "${name}" and sent to the pipeline`);
+  return c.json(toOfficeJob((await getJob(c.env.DB, job.id))!, []));
+});
+
+jobRoutes.post("/:id/undo-moody", requirePermission("editSchedule"), async (c) => {
+  const user = c.get("user");
+  const job = await getJob(c.env.DB, c.req.param("id"));
+  if (!job) return c.json({ error: "Job not found." }, 404);
+  if (job.stage !== "pipeline" || job.shop_hold || !job.at_moody_at) return c.json({ error: "It's already been scheduled, so it can't go back to Shop builds." }, 400);
+  await c.env.DB.prepare(
+    `UPDATE jobs SET shop_hold = 1, customer_name = COALESCE(at_moody_from, customer_name), at_moody_at = NULL, at_moody_by = NULL, at_moody_from = NULL,
+     updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`,
+  ).bind(job.id).run();
+  await logEvent(c.env.DB, job.id, user.id, "at_moody", "Undo: not at Moody yet, back on Shop builds");
+  return c.json({ ok: true });
 });
 
 // ---------- Driver work: job type, notes, photos, submit ----------
