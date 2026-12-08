@@ -410,6 +410,50 @@ jobRoutes.get("/:id", async (c) => {
 
 // ---------- Driver work: job type, notes, photos, submit ----------
 
+/**
+ * A driver adds an INV Haul they did that wasn't on their schedule, so it can be expensed like any other.
+ * It goes on their own calendar for that day; they then add photos and miles and submit as usual.
+ */
+jobRoutes.post("/driver-inv", requirePermission("submitJobs"), async (c) => {
+  const user = c.get("user");
+  if (user.role !== "driver") return c.json({ error: "Only drivers add their own INV Hauls here." }, 403);
+  const b = await c.req.json().catch(() => ({}));
+  const serial = (str(b.serial, 60) ?? "").toUpperCase();
+  const from = str(b.fromLot, 80) ?? "";
+  const to = str(b.toLot, 80) ?? "";
+  if (!serial) return c.json({ error: "Enter the serial number." }, 400);
+  if (!from || !to) return c.json({ error: "Enter the lot you picked it up from and the lot you took it to." }, 400);
+  const today = localToday(c.env.TIMEZONE);
+  const date = isIsoDate(b.date) ? b.date : today;
+  if (date > today) return c.json({ error: "Add INV Hauls on the day you do them (or after)." }, 400);
+  if (date < addDays(today, -30)) return c.json({ error: "That's more than 30 days ago. Ask the office to add it." }, 400);
+  const open = await c.env.DB.prepare(
+    `SELECT j.id, j.driver_id, j.helper_driver_id, j.scheduled_date, j.stage, u.name AS driver FROM jobs j LEFT JOIN users u ON u.id = j.driver_id
+     WHERE UPPER(j.serial) = ? AND j.stage IN ('pipeline','scheduled') LIMIT 1`,
+  ).bind(serial).first<{ id: string; driver_id: string | null; helper_driver_id: string | null; scheduled_date: string | null; stage: string; driver: string | null }>();
+  if (open && !b.allowDuplicate) {
+    if (open.stage === "scheduled" && (open.driver_id === user.id || open.helper_driver_id === user.id)) {
+      return c.json({ error: "That building is already on your schedule.", existingId: open.id }, 409);
+    }
+    const where = open.stage === "scheduled" ? `on the calendar${open.driver ? ` for ${open.driver}` : ""}${open.scheduled_date ? ` on ${open.scheduled_date}` : ""}` : "waiting to be scheduled";
+    return c.json({ error: `A job with that serial is already ${where}. Add it anyway only if this is a different haul.`, duplicate: true }, 409);
+  }
+  const id = newId();
+  const name = `${from} → ${to}`; // the map finds the lot from lot_taken_to
+  const maxOrder = await c.env.DB.prepare("SELECT COALESCE(MAX(sort_order), 0) AS m FROM jobs WHERE stage = 'scheduled' AND scheduled_date = ? AND driver_id = ?")
+    .bind(date, user.id).first<{ m: number }>();
+  await c.env.DB.prepare(
+    `INSERT INTO jobs (id, customer_name, serial, building, job_type, stage, driver_id, scheduled_date, call_status, sort_order, source, created_by, lot_taken_to, driver_notes)
+     VALUES (?, ?, ?, ?, 'inv_haul', 'scheduled', ?, ?, 'confirmed', ?, 'driver', ?, ?, ?)`,
+  )
+    .bind(id, name, serial, str(b.building, 120) ?? "", user.id, date, (maxOrder?.m ?? 0) + 1, user.id, to, str(b.notes, 2000) ?? "")
+    .run();
+  await logEvent(c.env.DB, id, user.id, "created", `${user.name} added this INV Haul (${from} → ${to}); it wasn't on the schedule`);
+  c.executionCtx.waitUntil(geocodePending(c.env, 3).catch(() => {}));
+  return respondJob(c, (await getJob(c.env.DB, id))!);
+});
+
+
 jobRoutes.patch("/:id/work", requirePermission("submitJobs"), async (c) => {
   const user = c.get("user");
   const job = await getJob(c.env.DB, c.req.param("id"));

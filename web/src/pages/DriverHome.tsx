@@ -111,11 +111,13 @@ function ScheduleTab({ me, week }: { me: Me; week: boolean }) {
     dayItems(d).map((it) => (it.job ? <JobCard key={it.job.id} job={it.job} me={me} /> : <div key={it.note!.id} className="card driver-note">📝 {it.note!.text}</div>));
   const done = jobs.filter((j) => j.stage !== "scheduled").length;
 
+  const addInv = <Link to="/add-inv" className="btn add-inv-btn">+ Add INV</Link>;
   if (!week) {
     return (
       <div>
-        <div className="pad-x muted" style={{ paddingTop: 12 }}>
-          <b className="ink">{fmtDay(from!, { weekday: "long", month: "long", day: "numeric" })}</b> {wxFor(from!)} · {jobs.length} stop{jobs.length === 1 ? "" : "s"}
+        <div className="pad-x muted row" style={{ paddingTop: 12 }}>
+          <span><b className="ink">{fmtDay(from!, { weekday: "long", month: "long", day: "numeric" })}</b> {wxFor(from!)} · {jobs.length} stop{jobs.length === 1 ? "" : "s"}</span>
+          {addInv}
         </div>
         {jobs.length === 0 && notes.length === 0 && <div className="card empty-state">No jobs today.</div>}
         {renderItems(from!)}
@@ -134,6 +136,7 @@ function ScheduleTab({ me, week }: { me: Me; week: boolean }) {
   const days = Array.from({ length: 7 }, (_, i) => addDays(from!, i));
   return (
     <div>
+      <div className="pad-x row" style={{ paddingTop: 12, justifyContent: "flex-end" }}>{addInv}</div>
       {days.map((d) => {
         const dayJobs = jobs.filter((j) => j.scheduledDate === d);
         if (!dayJobs.length && !notes.some((n) => n.date === d)) return null;

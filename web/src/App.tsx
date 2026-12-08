@@ -15,6 +15,7 @@ import { Pricing } from "./pages/Pricing";
 import { ImportPage } from "./pages/Import";
 import { JobPhotos } from "./pages/JobPhotos";
 import { DriverFuel } from "./pages/DriverFuel";
+import { DriverAddInv } from "./pages/DriverAddInv";
 import { Accounting } from "./pages/Accounting";
 import { Landing } from "./pages/Landing";
 import { PrivateMoves } from "./pages/PrivateMoves";
@@ -65,6 +66,7 @@ export function App() {
         <Route path="/log" element={<DriverHome me={user} tab="log" />} />
         <Route path="/week" element={<DriverHome me={user} tab="week" />} />
         <Route path="/fuel" element={<DriverFuel me={user} />} />
+        <Route path="/add-inv" element={<DriverAddInv me={user} />} />
         <Route path="/job/:id" element={<DriverJobPage />} />
         <Route path="/account" element={<Account me={user} />} />
         <Route path="*" element={<Navigate to="/" replace />} />
