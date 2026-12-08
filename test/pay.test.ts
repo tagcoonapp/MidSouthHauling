@@ -128,3 +128,16 @@ describe("serial style aliases", () => {
     expect(parseSerial("UCLC-123456-1224-090124")?.style).toBe("LBC");
   });
 });
+
+describe("Not Started tasks", () => {
+  it("read the status, default to Shop Build, and keep a type NetSuite states", async () => {
+    const { parseImport } = await import("../shared/import");
+    const { rows } = parseImport(JSON.stringify([
+      { status: "Not Started", customerName: "Dana Hill", serial: "ULBC-1-1224-1", lot: "" },
+      { status: "Not Started", customerName: "Ty Ames", jobType: "New", lot: "Henagar" },
+      { status: "Not Started", customerName: "Lot", jobType: "INV Haul" },
+      { status: "In Progress", customerName: "Bo Kerr" },
+    ]));
+    expect(rows.map((r) => [r.notStarted, r.jobType])).toEqual([[true, "shop_build"], [true, "new"], [true, "inv_haul"], [false, "new"]]);
+  });
+});

@@ -73,7 +73,7 @@ importRoutes.post("/", async (c) => {
     const key = sk || `${nameKey(baseCustomerName(r.customerName))}|${nameKey(r.city)}|${nameKey(r.lot ?? "")}`;
     // INV Hauls don't go in the pipeline: they're put straight on the calendar by hand.
     if (r.isRepair) return { ...r, status: "skipped", reason: "Repair job: stays in NetSuite" };
-    if (r.jobType === "inv_haul") return { ...r, status: "skipped", reason: "INV Haul: add it on the calendar" };
+    if (r.jobType === "inv_haul") return { ...r, status: "skipped", reason: r.notStarted ? "INV Haul in Not Started: ignored" : "INV Haul: add it on the calendar" };
     if (seen.has(key)) return { ...r, status: "duplicate_in_list", reason: "Listed twice" };
     seen.add(key);
     const byNameHit = byName.get(`${nameKey(baseCustomerName(r.customerName))}|${nameKey(r.city)}`);
@@ -88,7 +88,11 @@ importRoutes.post("/", async (c) => {
     const sameKind = (a: string, b: string) => a === b || (["repo", "attempted_repo"].includes(a) && ["repo", "attempted_repo"].includes(b));
     const serialMatch = serialHit && (serialHit.stage !== "approved" || sameKind(serialHit.job_type, r.jobType)) ? serialHit : undefined;
     const match = sk ? serialMatch ?? (nameOk ? byNameHit : undefined) : nameOk ? byNameHit : undefined;
-    if (!match) return { ...r, status: "new", reason: "" };
+    if (!match) {
+      if (!r.notStarted) return { ...r, status: "new", reason: "" };
+      if (r.jobType === "shop_build" || holdsForShop(r.jobType, r.customerName)) return { ...r, status: "new", reason: "Not Started: goes to Shop builds" };
+      return { ...r, status: "new", reason: `Not Started in NetSuite but typed ${JOB_TYPE_LABELS[r.jobType]}: check it` };
+    }
     matched.add(match.id);
     const fills = fillsFor(match, r);
     if (Object.keys(fills).length) {
@@ -116,11 +120,13 @@ importRoutes.post("/", async (c) => {
       c.env.DB.prepare(
         `INSERT INTO jobs (id, customer_name, address, city, phone, serial, balance_cents, job_type, office_notes, sort_order, moody, source, created_by, tlo_notes)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'netsuite', ?, ?)`,
-      ).bind(id, r.customerName.slice(0, 160), r.address.slice(0, 500), r.city.slice(0, 80), r.phone.slice(0, 40), r.serial.slice(0, 60), r.balanceCents, r.jobType, r.notes.slice(0, 2000), order, importMoody(r) ? 1 : 0, user.id, r.tlo.slice(0, 3000)),
+      ).bind(id, r.customerName.slice(0, 160), r.address.slice(0, 500), r.city.slice(0, 80), r.phone.slice(0, 40), r.serial.slice(0, 60), r.balanceCents, r.jobType,
+        (r.notStarted && r.jobType !== "shop_build" ? `NetSuite: Not Started (check the job type). ${r.notes}` : r.notes).trim().slice(0, 2000), order, importMoody(r) ? 1 : 0, user.id, r.tlo.slice(0, 3000)),
       c.env.DB.prepare("INSERT INTO job_events (id, job_id, user_id, kind, detail) VALUES (?, ?, ?, 'created', ?)").bind(newId(), id, user.id, `Imported from NetSuite (${JOB_TYPE_LABELS[r.jobType]})`),
     );
     // Shop builds wait on the Shop builds tab until someone marks them at Moody.
-    if (holdsForShop(r.jobType, r.customerName.includes("|") ? r.customerName : `${r.customerName} | ${r.lot}`)) stmts.push(c.env.DB.prepare("UPDATE jobs SET shop_hold = 1 WHERE id = ?").bind(id));
+    const notStartedShop = r.notStarted && r.jobType === "shop_build";
+    if (notStartedShop || holdsForShop(r.jobType, r.customerName.includes("|") ? r.customerName : `${r.customerName} | ${r.lot}`)) stmts.push(c.env.DB.prepare("UPDATE jobs SET shop_hold = 1 WHERE id = ?").bind(id));
   }
   for (const u of updates) {
     const cols = Object.keys(u.fills);

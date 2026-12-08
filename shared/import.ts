@@ -17,6 +17,8 @@ export interface ImportRow {
   notes: string;
   /** Repair jobs stay in NetSuite; the site never imports them. */
   isRepair?: boolean;
+  /** From NetSuite's "Not Started" list: almost always shop builds still at the shop. */
+  notStarted?: boolean;
 }
 
 /** A repair job (not a haul): "Repair", "Repairs", "Warranty repair", etc. in the type, name or notes. */
@@ -37,6 +39,10 @@ const TYPE_WORDS: [RegExp, JobType][] = [
   [/used|customer purchase|resale/i, "used"],
   [/new|delivery|off.?lot|order/i, "new"],
 ];
+
+/** Did the type text say anything we recognise? (parseJobType falls back to New when it didn't.) */
+export const jobTypeKnown = (v: unknown) =>
+  typeof v === "string" && ((JOB_TYPES as readonly string[]).includes(v.trim().toLowerCase().replace(/[\s-]+/g, "_")) || TYPE_WORDS.some(([re]) => re.test(v)));
 
 export function parseJobType(v: unknown): JobType {
   if (typeof v === "string") {
@@ -69,14 +75,18 @@ const pick = (o: Record<string, unknown>, ...keys: string[]): string => {
 
 function fromObject(o: Record<string, unknown>): ImportRow {
   const balanceRaw = Object.entries(o).find(([k]) => /balance|due|owe/i.test(k))?.[1];
+  const typeText = pick(o, "jobtype", "type");
+  const notStarted = /not\s*started/i.test(pick(o, "status", "netsuitestatus", "taskstatus", "list"));
   return {
+    notStarted,
     customerName: pick(o, "customername", "customer", "name"),
     address: pick(o, "address", "deliveryaddress", "street"),
     city: pick(o, "city", "town"),
     phone: pick(o, "phone", "phonenumber", "tel", "mobile"),
     serial: pick(o, "serial", "serialnumber", "buildinginventorynumber", "inventorynumber", "sn").toUpperCase(),
     balanceCents: parseMoney(balanceRaw),
-    jobType: parseJobType(pick(o, "jobtype", "type")),
+    // Not Started tasks are almost always shop builds: use that when the type doesn't say otherwise.
+    jobType: notStarted && !jobTypeKnown(typeText) ? "shop_build" : parseJobType(typeText),
     lot: pick(o, "lot", "lotname", "saleslot", "location", "fromlot"),
     tlo: tloText(Object.entries(o).find(([k]) => /tlo|otheraddress|alternateaddress|altaddress/i.test(k.replace(/[^a-z]/gi, "")))?.[1]),
     notes: pick(o, "notes", "note", "comments", "memo"),
@@ -156,11 +166,15 @@ export const normSerialKey = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g
 export const nameKey = (s: string) => s.toLowerCase().replace(/[^a-z]/g, "");
 
 export function importInstructions(siteUrl: string): string {
-  return `Please import my In Progress jobs from NetSuite into my hauling site.
+  return `Please import my In Progress and Not Started jobs from NetSuite into my hauling site.
 
-1. In my NetSuite tab (Employee Center), open the jobs list and show the jobs that are "In Progress". Do not change, submit or delete anything in NetSuite. Only read.
-2. Go through the WHOLE In Progress list, every page. Jobs you leave out get flagged on the site as "not in NetSuite".
-   For EVERY job in that list, collect:
+1. In my NetSuite tab (Employee Center), open the jobs list. Do not change, submit or delete anything in NetSuite. Only read.
+2. Go through the WHOLE "In Progress" list, every page, AND the WHOLE "Not Started" list, every page. Jobs you leave out
+   get flagged on the site as "not in NetSuite".
+   Not Started jobs are almost always shop builds still being built. IGNORE every INV / inventory haul in the Not Started
+   list: leave it out completely. Other Not Started jobs go in the list like any other job, with status "Not Started".
+   For EVERY job you include, collect:
+   - status: "In Progress" or "Not Started" (which list it came from)
    - customerName
    - address: the FULL street address for the job (delivery address; for a repo, the customer's address), including
      state and ZIP if shown, e.g. "670 Park Ave, Moody, AL 35004". This is required. Never leave the address blank when it
@@ -192,10 +206,11 @@ export function importInstructions(siteUrl: string): string {
    If the list doesn't show something, open that job's record and its attached paperwork to find it (phone and serial are
    usually on the contract too). If it truly isn't there, leave it blank.
 3. Open ${siteUrl}/import (I'm already signed in), paste everything into the big box as a JSON list, for example:
-   [{"customerName":"William Temples","address":"670 Park Ave, Moody, AL 35004","city":"Moody","phone":"(205) 555-0100","serial":"ULB-305353-1016-092126","balance":0,"jobType":"New","lot":"Moody"},
-    {"customerName":"Rex Owens","address":"77 Pine Hollow Ln, Decatur, AL 35603","city":"Decatur","phone":"(256) 555-0142","serial":"UCC-34543-1232-090356","balance":940,"jobType":"Repo","tloAddresses":["12 Oak St, Hartselle, AL 35640"]}]
+   [{"status":"In Progress","customerName":"William Temples","address":"670 Park Ave, Moody, AL 35004","city":"Moody","phone":"(205) 555-0100","serial":"ULB-305353-1016-092126","balance":0,"jobType":"New","lot":"Moody"},
+    {"status":"Not Started","customerName":"Dana Hill","address":"18 Ridge Rd, Gadsden, AL 35901","city":"Gadsden","phone":"(256) 555-0177","serial":"ULBC-412233-1224-110126","balance":0,"jobType":"Shop Build","lot":"South Fulton"},
+    {"status":"In Progress","customerName":"Rex Owens","address":"77 Pine Hollow Ln, Decatur, AL 35603","city":"Decatur","phone":"(256) 555-0142","serial":"UCC-34543-1232-090356","balance":940,"jobType":"Repo","tloAddresses":["12 Oak St, Hartselle, AL 35640"]}]
 4. Click "Preview", then click the blue Add / Fill in button. New jobs are added; jobs already on the site only get missing
-   details filled in (address, phone, TLO addresses, balance).
+   details filled in (address, phone, TLO addresses, balance). Not Started shop builds go to the Shop builds tab, not the pipeline.
 5. Tell me how many jobs were added or filled in, list any you couldn't read, and list any jobs the page says are
    "On the site but not in NetSuite".`;
 }
