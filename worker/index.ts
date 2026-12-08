@@ -14,6 +14,7 @@ import { inquiryRoutes, publicInquiryRoutes } from "./routes/inquiries";
 import { accountingRoutes, fuelRoutes, truckCostRoutes } from "./routes/accounting";
 import { serveStatic } from "./static";
 import { rollOverMissedJobs } from "./rollover";
+import { runPayday } from "./payday";
 import type { Env } from "./env";
 
 const app = new Hono<AppEnv>().basePath("/api");
@@ -60,7 +61,10 @@ export default {
     return serveStatic(req);
   },
   // Nightly (just after midnight Central): unsubmitted jobs from past days go back to the pipeline.
-  scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
-    ctx.waitUntil(rollOverMissedJobs(env).then((n) => console.log(`rolled ${n} missed jobs back to the pipeline`)));
+  // Friday 11:59 PM Central (04:59 or 05:59 UTC Saturday, by daylight saving): the weekly driver payout. It runs once per Friday;
+  // the nightly run catches it up if it was missed.
+  scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
+    if (event.cron === "10 6 * * *") ctx.waitUntil(rollOverMissedJobs(env).then((n) => console.log(`rolled ${n} missed jobs back to the pipeline`)));
+    ctx.waitUntil(runPayday(env).catch((e) => console.error("payday failed", e)));
   },
 } satisfies ExportedHandler<Env>;

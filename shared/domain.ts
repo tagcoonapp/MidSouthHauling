@@ -384,7 +384,12 @@ export interface PayJob {
   fuelLineCents: number;
   payCents: number | null;
   payBasis: string;
+  /** What the rate works out to (before any amount typed by hand). */
+  calcCents: number | null;
+  /** The amount was typed by hand. */
+  payEdited: boolean;
   payPaidAt: string | null;
+  payoutId: string | null;
   collectedCents: number | null;
   collectedMethod: string | null;
   keptPaidTo: KeptPaidTo | null;
@@ -484,4 +489,18 @@ export interface MoveInquiry {
   jobId: string | null;
   createdAt: string;
   photos: string[];
+}
+
+/** One driver's payout: the automatic Friday 11:59 PM payout, or pay marked paid by hand. */
+export interface Payout {
+  id: string;
+  driverId: string;
+  driverName: string;
+  driverColor: string;
+  periodEnd: string;
+  paidAt: string;
+  kind: "weekly" | "manual";
+  byName: string | null;
+  jobCount: number;
+  totalCents: number;
 }

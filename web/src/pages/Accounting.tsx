@@ -2,10 +2,11 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   JOB_TYPES, KEPT_PAID_TO_LABELS, TRUCK_COST_CATEGORIES, TRUCK_COST_LABELS,
-  type AccountingReport, type FuelReceipt, type PayJob, type TruckCost, type TruckCostCategory,
+  type AccountingReport, type FuelReceipt, type TruckCost, type TruckCostCategory,
 } from "../../../shared/domain";
 import { api } from "../api";
 import { ErrorText, JobTypePill, Modal } from "../components/bits";
+import { DriverPay } from "../components/DriverPay";
 import { addDays, compressImage, fmtDay, jobTypeLabel, weekStart } from "../util";
 
 const usd = (c: number) => (c / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
@@ -56,15 +57,9 @@ export function Accounting() {
   const [preset, setPreset] = useState<Preset>("this-month");
   const [[from, to], setRange] = useState<[string, string]>(rangeFor("this-month"));
   const q = useQuery({ queryKey: ["accounting", from, to], queryFn: () => api.get<AccountingReport>(`/accounting?from=${from}&to=${to}`) });
-  const unpaid = useQuery({ queryKey: ["accounting-unpaid"], queryFn: () => api.get<PayJob[]>("/accounting/unpaid") });
   const [fuelEdit, setFuelEdit] = useState<FuelReceipt | "new" | null>(null);
   const [costEdit, setCostEdit] = useState<TruckCost | "new" | null>(null);
-  const [openDriver, setOpenDriver] = useState<string | null>(null);
   const refresh = () => { qc.invalidateQueries({ queryKey: ["accounting"] }); qc.invalidateQueries({ queryKey: ["accounting-unpaid"] }); };
-  const markPaid = useMutation({
-    mutationFn: (v: { jobIds: string[]; paid: boolean }) => api.post("/accounting/pay", v),
-    onSuccess: refresh,
-  });
 
   const r = q.data;
   const sums = useMemo(() => {
@@ -83,8 +78,6 @@ export function Accounting() {
 
   if (!r || !sums) return <div className="muted">{q.isError ? "Couldn't load accounting." : "Loading…"}</div>;
 
-  const drivers = r.drivers.filter((d) => r.jobs.some((j) => j.driverId === d.id) || r.fuel.some((f) => f.driverId === d.id) || d.payHaulPct !== null);
-  const earlierUnpaid = (unpaid.data ?? []).filter((j) => j.date < from && (j.payCents ?? 0) > 0);
   const months = [...new Set([...r.jobs.map((j) => j.date), ...r.fuel.map((f) => f.date), ...r.truckCosts.map((c) => c.date)].map((d) => d.slice(0, 7)))].sort();
 
   const exportJobs = () => csv(`jobs-and-pay-${from}-to-${to}.csv`, [
@@ -145,84 +138,8 @@ export function Accounting() {
         <button className="btn small" onClick={exportCosts}>⬇ Truck costs</button>
       </div>
 
-      {/* ---------- Driver pay ---------- */}
-      <section className="acct-sec">
-        <div className="row"><h2>Driver pay</h2><span className="muted small">Set pay rates on the Team page.</span></div>
-        <ErrorText error={markPaid.error} />
-        {earlierUnpaid.length > 0 && (
-          <div className="warn-box small" style={{ marginBottom: 10 }}>
-            {earlierUnpaid.length} job{earlierUnpaid.length === 1 ? "" : "s"} from before {short(from)} still unpaid ({usd(earlierUnpaid.reduce((t, j) => t + (j.payCents ?? 0), 0))}).{" "}
-            <button className="link-btn" onClick={() => { setPreset("custom"); setRange([earlierUnpaid[0]!.date, to]); }}>Show them</button>
-          </div>
-        )}
-        <div className="card table-wrap">
-          <table>
-            <thead><tr><th>Driver</th><th>Rates</th><th className="num">Jobs</th><th className="num">Expensed</th><th className="num">Pay</th><th className="num">Paid</th><th className="num">Owed</th><th className="num">Fuel</th><th className="num">Miles</th><th></th></tr></thead>
-            <tbody>
-              {drivers.map((d) => {
-                const js = r.jobs.filter((j) => j.driverId === d.id);
-                const pay = js.reduce((t, j) => t + (j.payCents ?? 0), 0);
-                const paid = js.filter((j) => j.payPaidAt).reduce((t, j) => t + (j.payCents ?? 0), 0);
-                const owedJobs = js.filter((j) => !j.payPaidAt && j.payCents !== null);
-                const fuel = r.fuel.filter((f) => f.driverId === d.id).reduce((t, f) => t + (f.amountCents ?? 0), 0);
-                const open = openDriver === d.id;
-                return [
-                  <tr key={d.id} className="clickable" onClick={() => setOpenDriver(open ? null : d.id)}>
-                    <td><i className="dot" style={{ background: d.color }} /> <b>{d.name}</b> <span className="muted small">{open ? "▾" : "▸"}</span></td>
-                    <td className="small">{d.payHaulPct === null && d.payRepoPct === null ? <span className="danger-text">Not set</span> : `Hauls ${d.payHaulPct ?? "—"}% · Repos ${d.payRepoPct ?? "—"}%`}</td>
-                    <td className="num">{js.length}</td>
-                    <td className="num">{usd(js.reduce((t, j) => t + j.expensedCents, 0))}</td>
-                    <td className="num"><b>{usd(pay)}</b></td>
-                    <td className="num">{usd(paid)}</td>
-                    <td className="num"><b>{usd(pay - paid)}</b></td>
-                    <td className="num">{usd(fuel)}</td>
-                    <td className="num">{(r.odometerMiles[d.id] ?? 0).toLocaleString()}</td>
-                    <td onClick={(e) => e.stopPropagation()}>
-                      {owedJobs.length > 0 && (
-                        <button className="btn small pri" disabled={markPaid.isPending}
-                          onClick={() => confirm(`Mark ${owedJobs.length} job${owedJobs.length === 1 ? "" : "s"} paid to ${d.name} (${usd(owedJobs.reduce((t, j) => t + (j.payCents ?? 0), 0))})?`) && markPaid.mutate({ jobIds: owedJobs.map((j) => j.id), paid: true })}>
-                          Mark paid
-                        </button>
-                      )}
-                    </td>
-                  </tr>,
-                  open && (
-                    <tr key={d.id + "-jobs"}>
-                      <td colSpan={10} style={{ background: "var(--bg)" }}>
-                        {js.length === 0 ? <div className="muted small">No approved jobs in this period.</div> : (
-                          <table>
-                            <thead><tr><th>Date</th><th>Customer</th><th>Type</th><th className="num">Expensed</th><th className="num">Pay</th><th>How</th><th>Paid</th></tr></thead>
-                            <tbody>
-                              {js.map((j) => (
-                                <tr key={j.id}>
-                                  <td>{short(j.date)}</td>
-                                  <td>{j.customerName}{j.keptPaidTo && <div className="muted small">Kept building · {KEPT_PAID_TO_LABELS[j.keptPaidTo]}</div>}</td>
-                                  <td><JobTypePill type={j.jobType} /></td>
-                                  <td className="num">{usd(j.expensedCents)}{j.fuelLineCents > 0 && <div className="muted small">incl. fuel {usd(j.fuelLineCents)}</div>}</td>
-                                  <td className="num"><b>{j.payCents === null ? "—" : usd(j.payCents)}</b></td>
-                                  <td className="small muted">{j.payBasis}</td>
-                                  <td>
-                                    <label className="checkbox small">
-                                      <input type="checkbox" checked={!!j.payPaidAt} disabled={markPaid.isPending || j.payCents === null}
-                                        onChange={(e) => markPaid.mutate({ jobIds: [j.id], paid: e.target.checked })} />
-                                      {j.payPaidAt ? short(j.payPaidAt.slice(0, 10)) : "Not yet"}
-                                    </label>
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        )}
-                      </td>
-                    </tr>
-                  ),
-                ];
-              })}
-              {drivers.length === 0 && <tr><td colSpan={10} className="muted">No drivers with jobs in this period.</td></tr>}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      {/* ---------- Driver pay (this pay week, history behind a button) ---------- */}
+      <DriverPay report={r} />
 
       {/* ---------- By job type ---------- */}
       <section className="acct-sec">

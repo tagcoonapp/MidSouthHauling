@@ -714,3 +714,11 @@ body.pointer-dragging, body.pointer-dragging * { cursor: grabbing !important; us
 .at-moody-btn { white-space: nowrap; padding: 6px 12px; }
 
 .reopen-box { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 10px 0; padding: 10px 12px; border-radius: 10px; background: #fff7ed; border: 1px solid #fed7aa; font-size: 14px; }
+
+/* Driver pay: tap an amount to change it */
+.pay-amt { background: none; border: 1px dashed transparent; border-radius: 6px; padding: 2px 6px; cursor: pointer; font: inherit; color: inherit; text-align: right; }
+.pay-amt:hover { border-color: var(--line, #d0d5dd); background: #fff; }
+.pay-pen { font-size: 11px; opacity: .45; }
+.pay-amt:hover .pay-pen { opacity: 1; }
+.pay-edit { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.pay-edit input { width: 96px; text-align: right; padding: 4px 6px; }

@@ -1,14 +1,14 @@
 import { Hono, type Context } from "hono";
 import {
   isTruckCostCategory, permissionsFor,
-  type AccountingReport, type FuelReceipt, type JobType, type KeptPaidTo, type PayJob, type TruckCost,
+  type AccountingReport, type FuelReceipt, type TruckCost,
 } from "../../shared/domain";
-import { driverPay } from "../../shared/pay";
 import { receiptChecks, type ReceiptRead } from "../../shared/receipt-read";
 import { newId, requirePermission } from "../auth";
 import { addDays, isIsoDate, localToday } from "../dates";
 import type { AppEnv } from "../env";
 import { readReceipt } from "../receipt-reader";
+import { JOB_DATE, currentPayWeek, listPayouts, payJobs, payOut, runPayday } from "../payday";
 
 type C = Context<AppEnv>;
 const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
@@ -247,58 +247,6 @@ truckCostRoutes.get("/:id/photo", async (c) => {
 
 // ---------- Accounting report (scheduler and owners) ----------
 
-interface PayJobRow {
-  id: string; scheduled_date: string | null; approved_at: string | null; customer_name: string; job_type: string; serial: string;
-  driver_id: string | null; driver_name: string | null; driver_color: string | null; miles: number | null;
-  kept_paid_in_full: number | null; kept_paid_to: string | null; escort_cents: number | null;
-  pay_paid_at: string | null; pay_cents: number | null; pay_basis: string | null;
-  collected_cents: number | null; collected_method: string | null;
-  pay_haul_pct: number | null; pay_repo_pct: number | null;
-}
-
-/** The job date used for accounting: the day it was hauled (or approved, if it was never on the calendar). */
-const JOB_DATE = "COALESCE(j.scheduled_date, substr(j.approved_at, 1, 10))";
-
-async function payJobs(c: C, where: string, binds: unknown[]): Promise<PayJob[]> {
-  const db = c.env.DB;
-  const { results } = await db.prepare(
-    `SELECT j.id, j.scheduled_date, j.approved_at, j.customer_name, j.job_type, j.serial, j.driver_id, j.miles,
-            j.kept_paid_in_full, j.kept_paid_to, j.escort_cents, j.pay_paid_at, j.pay_cents, j.pay_basis, j.collected_cents, j.collected_method,
-            u.name AS driver_name, u.color AS driver_color, u.pay_haul_pct, u.pay_repo_pct
-     FROM jobs j LEFT JOIN users u ON u.id = j.driver_id
-     WHERE j.stage = 'approved' AND ${where} ORDER BY ${JOB_DATE}, j.approved_at`,
-  ).bind(...binds).all<PayJobRow>();
-  const lines: { job_id: string; kind: "main" | "fuel"; amount_cents: number }[] = [];
-  for (let i = 0; i < results.length; i += 50) {
-    const ids = results.slice(i, i + 50).map((r) => r.id);
-    const { results: ex } = await db.prepare(`SELECT job_id, kind, amount_cents FROM expenses WHERE job_id IN (${ids.map(() => "?").join(",")})`)
-      .bind(...ids).all<{ job_id: string; kind: "main" | "fuel"; amount_cents: number }>();
-    lines.push(...ex);
-  }
-  return results.map((r) => {
-    const mine = lines.filter((l) => l.job_id === r.id).map((l) => ({ kind: l.kind, amountCents: l.amount_cents }));
-    const jobType = r.job_type as JobType;
-    const live = driverPay(
-      { jobType, keptPaidInFull: r.kept_paid_in_full === null ? null : !!r.kept_paid_in_full, escortCents: r.escort_cents },
-      mine, { haulPct: r.pay_haul_pct, repoPct: r.pay_repo_pct },
-    );
-    const frozen = r.pay_paid_at && r.pay_cents !== null;
-    return {
-      id: r.id,
-      date: r.scheduled_date ?? (r.approved_at ?? "").slice(0, 10),
-      customerName: r.customer_name, jobType, serial: r.serial,
-      driverId: r.driver_id, driverName: r.driver_name, driverColor: r.driver_color, miles: r.miles,
-      expensedCents: mine.reduce((t, l) => t + l.amountCents, 0),
-      fuelLineCents: mine.filter((l) => l.kind === "fuel").reduce((t, l) => t + l.amountCents, 0),
-      payCents: frozen ? r.pay_cents : r.driver_id ? live.cents : null,
-      payBasis: frozen ? (r.pay_basis ?? "") : r.driver_id ? live.basis : "No driver on this job",
-      payPaidAt: r.pay_paid_at,
-      collectedCents: r.collected_cents, collectedMethod: r.collected_method,
-      keptPaidTo: (r.kept_paid_to === "driver" || r.kept_paid_to === "bhr" ? r.kept_paid_to : null) as KeptPaidTo | null,
-    };
-  });
-}
-
 export const accountingRoutes = new Hono<AppEnv>();
 accountingRoutes.use("*", requirePermission("viewFinancial"));
 
@@ -308,7 +256,7 @@ accountingRoutes.get("/", async (c) => {
   const to = isIsoDate(c.req.query("to")) ? c.req.query("to")! : today;
   const db = c.env.DB;
   const [jobs, fuelRes, costRes, driverRes] = await Promise.all([
-    payJobs(c, `${JOB_DATE} BETWEEN ? AND ?`, [from, to]),
+    payJobs(c.env.DB, `${JOB_DATE} BETWEEN ? AND ?`, [from, to]),
     db.prepare(`${FUEL_SELECT} WHERE f.date BETWEEN ? AND ? ORDER BY f.date DESC, f.created_at DESC`).bind(from, to).all<FuelRow>(),
     db.prepare(`${COST_SELECT} WHERE t.date BETWEEN ? AND ? ORDER BY t.date DESC, t.created_at DESC`).bind(from, to).all<CostRow>(),
     db.prepare("SELECT id, name, color, pay_haul_pct, pay_repo_pct FROM users WHERE role = 'driver' ORDER BY active DESC, name")
@@ -338,23 +286,51 @@ accountingRoutes.get("/", async (c) => {
 });
 
 /** Unpaid driver pay, all time (so nothing slips between periods). */
-accountingRoutes.get("/unpaid", async (c) => c.json(await payJobs(c, "j.pay_paid_at IS NULL AND j.driver_id IS NOT NULL", [])));
+accountingRoutes.get("/unpaid", async (c) => c.json(await payJobs(c.env.DB, "j.pay_paid_at IS NULL AND j.driver_id IS NOT NULL", [])));
 
-/** Mark jobs' driver pay as paid (freezes the amount) or not paid. */
+/** Mark jobs' driver pay as paid (freezes the amount, adds a payout to the history) or not paid. */
 accountingRoutes.post("/pay", async (c) => {
   const b = await c.req.json().catch(() => ({}));
   const ids: string[] = Array.isArray(b.jobIds) ? b.jobIds.filter((x: unknown) => typeof x === "string").slice(0, 500) : [];
   if (!ids.length) return c.json({ error: "Pick jobs." }, 400);
   const db = c.env.DB;
   if (b.paid === false) {
-    await db.batch(ids.map((id) => db.prepare("UPDATE jobs SET pay_paid_at = NULL, pay_cents = NULL, pay_basis = NULL WHERE id = ?").bind(id)));
+    await db.batch(ids.map((id) => db.prepare("UPDATE jobs SET pay_paid_at = NULL, pay_cents = NULL, pay_basis = NULL, payout_id = NULL WHERE id = ?").bind(id)));
     return c.json({ ok: true, count: ids.length });
   }
-  const jobs = await payJobs(c, `j.id IN (${ids.map(() => "?").join(",")}) AND j.pay_paid_at IS NULL`, ids);
+  const jobs = await payJobs(db, `j.id IN (${ids.map(() => "?").join(",")}) AND j.pay_paid_at IS NULL`, ids);
   const unset = jobs.filter((j) => j.payCents === null);
-  if (unset.length) return c.json({ error: `Set the pay rate for ${[...new Set(unset.map((j) => j.driverName ?? "this driver"))].join(", ")} on the Team page first.` }, 400);
-  if (jobs.length) await db.batch(jobs.map((j) =>
-    db.prepare("UPDATE jobs SET pay_paid_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), pay_cents = ?, pay_basis = ? WHERE id = ? AND pay_paid_at IS NULL")
-      .bind(j.payCents, j.payBasis, j.id)));
-  return c.json({ ok: true, count: jobs.length });
+  if (unset.length) return c.json({ error: `Set the pay rate for ${[...new Set(unset.map((j) => j.driverName ?? "this driver"))].join(", ")} on the Team page first, or type the amount.` }, 400);
+  const count = await payOut(db, jobs, "manual", localToday(c.env.TIMEZONE), c.get("user").id);
+  return c.json({ ok: true, count });
 });
+
+/** Type what a job pays its driver (blank = back to the rate). On a paid job this changes the paid amount too. */
+accountingRoutes.post("/pay-amount", async (c) => {
+  const b = await c.req.json().catch(() => ({}));
+  const id = typeof b.jobId === "string" ? b.jobId : "";
+  const amt = cents(b.amount);
+  if (amt === undefined) return c.json({ error: "Type a dollar amount, or leave it blank to use the rate." }, 400);
+  const db = c.env.DB;
+  const [job] = await payJobs(db, "j.id = ?", [id]);
+  if (!job) return c.json({ error: "Job not found." }, 404);
+  if (!job.driverId) return c.json({ error: "This job has no driver." }, 400);
+  // A paid job's amount is frozen: clear it for a moment so the new amount (typed, or the rate) is worked out, then freeze that.
+  await db.prepare(`UPDATE jobs SET pay_override_cents = ?${job.payPaidAt ? ", pay_cents = NULL" : ""} WHERE id = ?`).bind(amt, id).run();
+  if (job.payPaidAt) {
+    const [live] = await payJobs(db, "j.id = ?", [id]);
+    await db.prepare("UPDATE jobs SET pay_cents = ?, pay_basis = ? WHERE id = ?").bind(live?.payCents ?? null, live?.payBasis ?? "", id).run();
+  }
+  const [after] = await payJobs(db, "j.id = ?", [id]);
+  return c.json(after);
+});
+
+/** The pay week now open (Saturday through Friday; everything owed is paid out Friday at 11:59 PM). */
+accountingRoutes.get("/pay-week", async (c) => {
+  c.executionCtx.waitUntil(runPayday(c.env).catch((e) => console.error("payday", e)));
+  return c.json(currentPayWeek(c.env.TIMEZONE));
+});
+
+/** Payment history, newest first. */
+accountingRoutes.get("/payouts", async (c) => c.json(await listPayouts(c.env.DB)));
+accountingRoutes.get("/payouts/:id/jobs", async (c) => c.json(await payJobs(c.env.DB, "j.payout_id = ?", [c.req.param("id")])));

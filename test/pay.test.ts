@@ -141,3 +141,22 @@ describe("Not Started tasks", () => {
     expect(rows.map((r) => [r.notStarted, r.jobType])).toEqual([[true, "shop_build"], [true, "new"], [true, "inv_haul"], [false, "new"]]);
   });
 });
+
+describe("weekly pay cutoff (Friday 11:59 PM Central)", () => {
+  it("finds the last Friday cutoff that has passed and the open week", async () => {
+    const { lastCutoff, currentPayWeek } = await import("../worker/payday");
+    const tz = "America/Chicago";
+    // Tue Dec 8 2026, noon Central
+    expect(lastCutoff(tz, new Date("2026-12-08T18:00:00Z"))).toBe("2026-12-04");
+    expect(currentPayWeek(tz, new Date("2026-12-08T18:00:00Z"))).toEqual({ start: "2026-12-05", end: "2026-12-11" });
+    // Fri Dec 11, 11:58 PM Central (05:58 UTC Sat): not yet
+    expect(lastCutoff(tz, new Date("2026-12-12T05:58:00Z"))).toBe("2026-12-04");
+    // Fri Dec 11, 11:59 PM Central: that's the cutoff
+    expect(lastCutoff(tz, new Date("2026-12-12T05:59:00Z"))).toBe("2026-12-11");
+    // Saturday morning
+    expect(lastCutoff(tz, new Date("2026-12-12T15:00:00Z"))).toBe("2026-12-11");
+    // Summer (daylight time): Fri Jul 10 2026 11:59 PM CDT = 04:59 UTC Sat
+    expect(lastCutoff(tz, new Date("2026-07-11T04:59:00Z"))).toBe("2026-07-10");
+    expect(lastCutoff(tz, new Date("2026-07-11T04:58:00Z"))).toBe("2026-07-03");
+  });
+});
