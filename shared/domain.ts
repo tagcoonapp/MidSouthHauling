@@ -526,7 +526,8 @@ export interface CashCollection {
   driverColor: string | null;
   balanceCents: number;
   collectedCents: number | null;
-  ackAt: string;
+  /** When the driver said they gave the cash to the office (null = the driver still has it). */
+  ackAt: string | null;
   confirmedAt: string | null;
   confirmedByName: string | null;
 }
