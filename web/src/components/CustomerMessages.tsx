@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { CustomerMessage } from "../../../shared/domain";
 import { api } from "../api";
 import { ErrorText } from "./bits";
@@ -11,7 +11,6 @@ interface NotifyState {
   sms: { on: boolean; ready: boolean; from: string | null };
   officePhone: string;
   samples: { delivery: Sample; shopBuild: Sample; privateMove: Sample };
-  messages: CustomerMessage[];
 }
 
 const CH = { email: "📧 Email", sms: "💬 Text" } as const;
@@ -21,9 +20,9 @@ function MessageRow({ m, showJob }: { m: CustomerMessage; showJob?: boolean }) {
     <div className="cm-row">
       <span className={`pill ${m.status === "sent" ? "cm-sent" : "cm-failed"}`}>{CH[m.channel]} {m.status === "sent" ? "sent" : "failed"}</span>
       <span className="small">
-        {showJob && m.customerName && <b>{m.customerName} · </b>}
+        {showJob && (m.customerName ? <b>{m.customerName} · </b> : m.detail === "test" ? <b>Test · </b> : null)}
         {m.to} · {fmtDateTime(m.createdAt)}{m.sentByName ? ` · by ${m.sentByName}` : " · automatic"}
-        {m.status === "failed" && m.detail && <span className="err-inline"> · {m.detail}</span>}
+        {m.status === "failed" && m.detail && m.detail !== "test" && <span className="err-inline"> · {m.detail}</span>}
       </span>
     </div>
   );
@@ -74,6 +73,7 @@ export function CustomerMessagesPage() {
   const save = useMutation({ mutationFn: (b: { email?: boolean; sms?: boolean }) => api.put("/notify", b), onSuccess: () => qc.invalidateQueries({ queryKey: ["notify"] }) });
   const [testTo, setTestTo] = useState({ email: "", sms: "" });
   const test = useMutation({ mutationFn: (b: { channel: "email" | "sms"; to: string }) => api.post<{ ok: boolean; to: string }>("/notify/test", b) });
+  const [showSample, setShowSample] = useState(false);
   const [sample, setSample] = useState<"delivery" | "shopBuild" | "privateMove">("delivery");
   const d = q.data;
 
@@ -96,14 +96,15 @@ export function CustomerMessagesPage() {
           <div className="card mt">
             <div className="row-wrap" style={{ gap: 6 }}>
               <b style={{ marginRight: 8 }}>What customers get</b>
-              {([["delivery", "New / Used"], ["shopBuild", "Shop build"], ["privateMove", "Private move"]] as const).map(([k, l]) => (
+              {showSample && ([["delivery", "New / Used"], ["shopBuild", "Shop build"], ["privateMove", "Private move"]] as const).map(([k, l]) => (
                 <button key={k} className={`driver-filter${sample === k ? " on" : ""}`} onClick={() => setSample(k)}>{l}</button>
               ))}
+              <button className="btn small" style={{ marginLeft: "auto" }} onClick={() => setShowSample(!showSample)}>{showSample ? "Hide" : "Show the messages"}</button>
             </div>
-            <div className="cm-samples mt">
+            {showSample && <div className="cm-samples mt">
               <div><div className="small muted">📧 Email · {d.samples[sample].subject}</div><pre className="cm-pre">{d.samples[sample].text}</pre></div>
               <div><div className="small muted">💬 Text</div><pre className="cm-pre">{d.samples[sample].sms}</pre></div>
-            </div>
+            </div>}
           </div>
 
           {(d.email.ready || d.sms.ready) && (
@@ -124,10 +125,74 @@ export function CustomerMessagesPage() {
             </div>
           )}
 
-          <h3 className="mt">Sent</h3>
-          {d.messages.length === 0 && <div className="card empty-state">Nothing sent yet.</div>}
-          {d.messages.length > 0 && <div className="card">{d.messages.map((m) => <MessageRow key={m.id} m={m} showJob />)}</div>}
+          <SentLog />
         </>
+      )}
+    </div>
+  );
+}
+
+/** Every email and text sent, searchable. Click one to read exactly what was sent. */
+function SentLog() {
+  const [text, setText] = useState("");
+  const [q, setQ] = useState("");
+  const [channel, setChannel] = useState<"" | "email" | "sms">("");
+  const [status, setStatus] = useState<"" | "sent" | "failed">("");
+  const [pages, setPages] = useState(1);
+  const [open, setOpen] = useState<string | null>(null);
+  useEffect(() => { const t = setTimeout(() => { setQ(text.trim()); setPages(1); }, 300); return () => clearTimeout(t); }, [text]);
+  const params = (offset: number) => `/notify/log?${new URLSearchParams({ q, channel, status, offset: String(offset) })}`;
+  const log = useQuery({
+    queryKey: ["notify-log", q, channel, status, pages],
+    queryFn: async () => {
+      const all: CustomerMessage[] = [];
+      let total = 0;
+      for (let i = 0; i < pages; i++) {
+        const r = await api.get<{ messages: CustomerMessage[]; total: number }>(params(i * 50));
+        all.push(...r.messages); total = r.total;
+        if (r.messages.length < 50) break;
+      }
+      return { messages: all, total };
+    },
+    placeholderData: keepPreviousData,
+    refetchInterval: 60_000,
+  });
+  const list = log.data?.messages ?? [];
+  return (
+    <div className="mt">
+      <h3>Sent record</h3>
+      <div className="card cm-log-bar">
+        <input className="cm-search" type="search" placeholder="Search name, email, phone, address, serial…" value={text} onChange={(e) => setText(e.target.value)} />
+        <div className="row-wrap" style={{ gap: 6 }}>
+          {([["", "All"], ["email", "📧 Email"], ["sms", "💬 Text"]] as const).map(([k, l]) => (
+            <button key={k} className={`driver-filter${channel === k ? " on" : ""}`} onClick={() => { setChannel(k); setPages(1); }}>{l}</button>
+          ))}
+          <span style={{ width: 8 }} />
+          {([["", "Any"], ["sent", "Sent"], ["failed", "Failed"]] as const).map(([k, l]) => (
+            <button key={k} className={`driver-filter${status === k ? " on" : ""}`} onClick={() => { setStatus(k); setPages(1); }}>{l}</button>
+          ))}
+        </div>
+        {log.data && <div className="small muted">{log.data.total} {log.data.total === 1 ? "message" : "messages"}{q ? ` matching \u201c${q}\u201d` : ""}</div>}
+      </div>
+      <ErrorText error={log.error} />
+      {log.isLoading && <div className="muted mt">Loading…</div>}
+      {log.data && list.length === 0 && <div className="card empty-state mt">{q || channel || status ? "Nothing matches." : "Nothing sent yet."}</div>}
+      {list.length > 0 && (
+        <div className="card mt">
+          {list.map((m) => (
+            <div key={m.id}>
+              <button className="cm-open" onClick={() => setOpen(open === m.id ? null : m.id)} aria-expanded={open === m.id}>
+                <MessageRow m={m} showJob />
+              </button>
+              {open === m.id && <pre className="cm-pre cm-body">{m.body || "(No copy saved.)"}</pre>}
+            </div>
+          ))}
+          {list.length < (log.data?.total ?? 0) && (
+            <div style={{ textAlign: "center", paddingTop: 8 }}>
+              <button className="btn small" disabled={log.isFetching} onClick={() => setPages(pages + 1)}>{log.isFetching ? "Loading…" : "Show more"}</button>
+            </div>
+          )}
+        </div>
       )}
     </div>
   );

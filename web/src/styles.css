@@ -747,3 +747,11 @@ body.pointer-dragging, body.pointer-dragging * { cursor: grabbing !important; us
 .cm-toggle label { display: flex !important; flex-direction: row !important; justify-content: flex-start; font-size: 15px; }
 .cm-toggle input[type=checkbox] { width: 18px; height: 18px; margin: 0; }
 .cm-test input { width: 240px; max-width: 100%; }
+.cm-log-bar { display: grid; gap: 10px; }
+.cm-search { width: 100%; font-size: 15px; }
+.cm-open { all: unset; display: block; width: 100%; cursor: pointer; box-sizing: border-box; }
+.cm-open:hover .cm-row { background: #f8fafc; }
+.cm-open:focus-visible { outline: 2px solid var(--line); }
+.cm-body { margin: 0 0 10px; max-height: 360px; overflow: auto; }
+.cm-open + .cm-body { border-top: 0; }
+div:first-child > .cm-open .cm-row { border-top: 0; }
