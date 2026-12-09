@@ -30,6 +30,8 @@ import { newId, requirePermission } from "../auth";
 import { addDays, isIsoDate, localToday } from "../dates";
 import type { AppEnv, SessionUser } from "../env";
 import { toDriverJob, toOfficeJob, type JobRow, type PhotoRow } from "../serialize";
+import { notifyLater } from "../notify";
+import { ctxOf } from "./import";
 
 export const jobRoutes = new Hono<AppEnv>();
 export const listRoutes = new Hono<AppEnv>();
@@ -207,17 +209,18 @@ jobRoutes.post("/", requirePermission("editSchedule"), async (c) => {
   const id = newId();
   const maxOrder = await c.env.DB.prepare("SELECT COALESCE(MAX(sort_order), 0) AS m FROM jobs WHERE stage = 'pipeline'").first<{ m: number }>();
   await c.env.DB.prepare(
-    `INSERT INTO jobs (id, customer_name, address, city, phone, serial, building, balance_cents, job_type, office_notes, sort_order, source, created_by, tlo_notes)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO jobs (id, customer_name, address, city, phone, email, serial, building, balance_cents, job_type, office_notes, sort_order, source, created_by, tlo_notes)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
-      id, customerName, str(b.address) ?? "", str(b.city, 80) ?? "", str(b.phone, 40) ?? "", serial, str(b.building, 120) ?? "",
+      id, customerName, str(b.address) ?? "", str(b.city, 80) ?? "", str(b.phone, 40) ?? "", str(b.email, 200) ?? "", serial, str(b.building, 120) ?? "",
       balance ?? null, b.jobType, str(b.officeNotes, 2000) ?? "", (maxOrder?.m ?? 0) + 1, str(b.source, 30) || "manual", user.id,
       str(b.tloNotes, 3000) ?? "",
     )
     .run();
   const hold = holdsForShop(b.jobType, customerName);
   if (hold) await c.env.DB.prepare("UPDATE jobs SET shop_hold = 1 WHERE id = ?").bind(id).run();
+  notifyLater(c.env, ctxOf(c), [id]);
   await logEvent(c.env.DB, id, user.id, "created", hold ? "Added to Shop builds (waiting to get to Moody)" : `Added to pipeline (${JOB_TYPE_LABELS[b.jobType as keyof typeof JOB_TYPE_LABELS]})`);
   return c.json(toOfficeJob((await getJob(c.env.DB, id))!, []), 201);
 });
@@ -233,7 +236,7 @@ jobRoutes.patch("/:id", requirePermission("editSchedule"), async (c) => {
   const set = (col: string, v: unknown) => { sets.push(`${col} = ?`); vals.push(v); };
 
   for (const [key, col, max] of [
-    ["customerName", "customer_name", 120], ["address", "address", 500], ["city", "city", 80], ["phone", "phone", 40],
+    ["customerName", "customer_name", 120], ["address", "address", 500], ["city", "city", 80], ["phone", "phone", 40], ["email", "email", 200],
     ["serial", "serial", 60], ["building", "building", 120], ["officeNotes", "office_notes", 2000], ["scheduledTime", "scheduled_time", 20],
     ["tloNotes", "tlo_notes", 3000],
   ] as const) {

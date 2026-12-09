@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CALL_STATUSES, JOB_TYPES, schedulingNotesFor, type CallStatus, type JobType, type Me, type OfficeJob, type TeamMember } from "../../../shared/domain";
+import { CALL_STATUSES, JOB_TYPES, notifiesCustomer, schedulingNotesFor, type CallStatus, type JobType, type Me, type OfficeJob, type TeamMember } from "../../../shared/domain";
 import { api } from "../api";
 import { CallPill, ErrorText, PhotoGrid, StagePill } from "../components/bits";
 import { DownloadPhotos } from "../components/DownloadPhotos";
+import { JobMessages } from "../components/CustomerMessages";
 import { AddSchedulingNote, NotesWarning, useSchedulingNotes } from "./SchedulingNotes";
 import { callLabel, fmtDateTime, fmtDay, jobTypeLabel, mapsUrl, money } from "../util";
 
@@ -116,6 +117,7 @@ export function JobDrawer({ id, me, drivers, onClose }: { id: string; me: Me; dr
               <div className="form grid2">
                 {field("customerName", "Customer name")}
                 {field("phone", "Phone")}
+                {field("email", "Customer email")}
                 {field("address", "Address")}
                 {field("city", "City")}
                 {field("serial", "Serial #")}
@@ -135,6 +137,8 @@ export function JobDrawer({ id, me, drivers, onClose }: { id: string; me: Me; dr
                 <input ref={pdfInput} type="file" accept="application/pdf" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadPdf.mutate(f); e.target.value = ""; }} />
               </div>
             </section>
+
+            {canEdit && notifiesCustomer(job.jobType) && <JobMessages jobId={job.id} />}
 
             {canEdit && !locked && (
               <section className="drawer-sec">

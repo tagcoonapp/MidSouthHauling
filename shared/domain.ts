@@ -284,6 +284,8 @@ export interface JobEvent {
 
 /** What the scheduler and owners see. */
 export interface OfficeJob extends DriverJob {
+  /** Customer email (for the "we got your order" message). Office only. */
+  email: string;
   balanceCents: number | null;
   driverId: string | null;
   driverName: string | null;
@@ -531,3 +533,20 @@ export interface CashCollection {
   confirmedAt: string | null;
   confirmedByName: string | null;
 }
+
+/** A "we got your order" email or text sent to a customer. */
+export interface CustomerMessage {
+  id: string;
+  jobId: string | null;
+  customerName: string | null;
+  channel: "email" | "sms";
+  to: string;
+  status: "sent" | "failed";
+  detail: string;
+  body: string;
+  sentByName: string | null;
+  createdAt: string;
+}
+
+/** Repos and INV hauls have no customer to tell. */
+export const notifiesCustomer = (jobType: string) => !["repo", "attempted_repo", "inv_haul"].includes(jobType);

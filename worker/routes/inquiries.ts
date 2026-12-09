@@ -2,6 +2,8 @@ import { Hono } from "hono";
 import type { MoveInquiry } from "../../shared/domain";
 import { newId, requirePermission } from "../auth";
 import type { AppEnv } from "../env";
+import { notifyLater } from "../notify";
+import { ctxOf } from "./import";
 
 // Private-move quote requests from the public site, and the office's list of them.
 
@@ -151,12 +153,13 @@ inquiryRoutes.post("/:id/to-job", async (c) => {
   const user = c.get("user");
   await c.env.DB.batch([
     c.env.DB.prepare(
-      `INSERT INTO jobs (id, customer_name, address, city, phone, serial, building, balance_cents, job_type, office_notes, sort_order, source, created_by)
-       VALUES (?, ?, ?, '', ?, '', ?, ?, 'private_move', ?, (SELECT COALESCE(MAX(sort_order), 0) + 10 FROM jobs WHERE stage = 'pipeline'), 'website', ?)`,
-    ).bind(jobId, r.name, r.pickup_address, r.phone, building, r.quote_cents, notes, user.id),
+      `INSERT INTO jobs (id, customer_name, address, city, phone, email, serial, building, balance_cents, job_type, office_notes, sort_order, source, created_by)
+       VALUES (?, ?, ?, '', ?, ?, '', ?, ?, 'private_move', ?, (SELECT COALESCE(MAX(sort_order), 0) + 10 FROM jobs WHERE stage = 'pipeline'), 'website', ?)`,
+    ).bind(jobId, r.name, r.pickup_address, r.phone, r.email ?? "", building, r.quote_cents, notes, user.id),
     c.env.DB.prepare("INSERT INTO job_events (id, job_id, user_id, kind, detail) VALUES (?, ?, ?, 'created', ?)").bind(newId(), jobId, user.id, "Booked from a website quote request"),
     c.env.DB.prepare("UPDATE move_inquiries SET status = 'booked', job_id = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?").bind(jobId, r.id),
   ]);
+  notifyLater(c.env, ctxOf(c), [jobId]);
   const row = await c.env.DB.prepare("SELECT * FROM move_inquiries WHERE id = ?").bind(r.id).first<Row>();
   return c.json(await toInquiry(c.env.DB, row!));
 });

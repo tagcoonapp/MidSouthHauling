@@ -13,6 +13,7 @@ export interface JobRow {
   address: string;
   city: string;
   phone: string;
+  email?: string;
   serial: string;
   building: string;
   balance_cents: number | null;
@@ -121,6 +122,7 @@ export function toDriverJob(r: JobRow, photos: PhotoRow[]): DriverJob {
 export function toOfficeJob(r: JobRow, photos: PhotoRow[]): OfficeJob {
   return {
     ...toDriverJob(r, photos),
+    email: r.email ?? "",
     balanceCents: r.balance_cents,
     driverId: r.driver_id,
     driverName: r.driver_name ?? null,

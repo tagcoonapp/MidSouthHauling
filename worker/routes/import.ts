@@ -3,6 +3,10 @@ import { JOB_TYPE_LABELS, MOODY_SHOP_LOT, baseCustomerName, holdsForShop, isShop
 import { importMoody, nameKey, normSerialKey, parseImport, type ImportRow } from "../../shared/import";
 import { newId, requirePermission } from "../auth";
 import type { AppEnv } from "../env";
+import { notifyLater } from "../notify";
+
+/** Hono throws when there is no execution context (tests). */
+export const ctxOf = (c: { executionCtx: { waitUntil(p: Promise<unknown>): void } }) => { try { return c.executionCtx; } catch { return undefined; } };
 
 export const importRoutes = new Hono<AppEnv>();
 importRoutes.use("*", requirePermission("editSchedule"));
@@ -13,7 +17,7 @@ export interface ImportPreviewRow extends ImportRow { status: Status; reason: st
 interface Existing {
   id: string; customer_name: string; city: string; serial: string; stage: string; job_type: string;
   scheduled_date: string | null; created_at: string; missing_from_netsuite_at: string | null;
-  address: string; phone: string; tlo_notes: string; balance_cents: number | null;
+  address: string; phone: string; email: string; tlo_notes: string; balance_cents: number | null;
 }
 
 export interface MissingJob { id: string; customerName: string; jobType: string; stage: string; scheduledDate: string | null; serial: string; createdAt: string }
@@ -25,11 +29,12 @@ function fillsFor(e: Existing, r: ImportRow): Record<string, string | number> {
   if (!e.address.trim() && r.address.trim()) f.address = r.address.trim().slice(0, 500);
   if (!e.city.trim() && r.city.trim()) f.city = r.city.trim().slice(0, 80);
   if (!e.phone.trim() && r.phone.trim()) f.phone = r.phone.trim().slice(0, 40);
+  if (!(e.email ?? "").trim() && r.email.trim()) f.email = r.email.trim().slice(0, 200);
   if (!e.tlo_notes.trim() && r.tlo.trim()) f.tlo_notes = r.tlo.trim().slice(0, 3000);
   if (e.balance_cents === null && r.balanceCents !== null) f.balance_cents = r.balanceCents;
   return f;
 }
-const FIELD_WORDS: Record<string, string> = { address: "address", city: "city", phone: "phone", tlo_notes: "TLO addresses", balance_cents: "balance" };
+const FIELD_WORDS: Record<string, string> = { address: "address", city: "city", phone: "phone", email: "email", tlo_notes: "TLO addresses", balance_cents: "balance" };
 
 /**
  * Preview (commit=false) or apply (commit=true) jobs read from NetSuite.
@@ -44,7 +49,7 @@ importRoutes.post("/", async (c) => {
   if (rows.length > 300) return c.json({ error: "Up to 300 jobs at a time." }, 400);
 
   const { results: existing } = await c.env.DB.prepare(
-    `SELECT j.id, j.customer_name, j.city, j.serial, j.stage, j.job_type, j.scheduled_date, j.created_at, j.missing_from_netsuite_at, j.address, j.phone, j.tlo_notes, j.balance_cents,
+    `SELECT j.id, j.customer_name, j.city, j.serial, j.stage, j.job_type, j.scheduled_date, j.created_at, j.missing_from_netsuite_at, j.address, j.phone, j.email, j.tlo_notes, j.balance_cents,
        (SELECT MAX(entered_at) FROM expenses x WHERE x.job_id = j.id) AS entered_at
      FROM jobs j ORDER BY j.created_at DESC`,
   ).all<Existing & { entered_at: string | null }>();
@@ -113,14 +118,16 @@ importRoutes.post("/", async (c) => {
   const max = await c.env.DB.prepare("SELECT COALESCE(MAX(sort_order), 0) AS m FROM jobs WHERE stage = 'pipeline'").first<{ m: number }>();
   let order = max?.m ?? 0;
   const stmts: D1PreparedStatement[] = [];
+  const newIds: string[] = [];
   for (const r of toAdd) {
     const id = newId();
+    newIds.push(id);
     order += 1;
     stmts.push(
       c.env.DB.prepare(
-        `INSERT INTO jobs (id, customer_name, address, city, phone, serial, balance_cents, job_type, office_notes, sort_order, moody, source, created_by, tlo_notes)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'netsuite', ?, ?)`,
-      ).bind(id, r.customerName.slice(0, 160), r.address.slice(0, 500), r.city.slice(0, 80), r.phone.slice(0, 40), r.serial.slice(0, 60), r.balanceCents, r.jobType,
+        `INSERT INTO jobs (id, customer_name, address, city, phone, email, serial, balance_cents, job_type, office_notes, sort_order, moody, source, created_by, tlo_notes)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'netsuite', ?, ?)`,
+      ).bind(id, r.customerName.slice(0, 160), r.address.slice(0, 500), r.city.slice(0, 80), r.phone.slice(0, 40), r.email.trim().slice(0, 200), r.serial.slice(0, 60), r.balanceCents, r.jobType,
         (r.notStarted && r.jobType !== "shop_build" ? `NetSuite: Not Started (check the job type). ${r.notes}` : r.notes).trim().slice(0, 2000), order, importMoody(r) ? 1 : 0, user.id, r.tlo.slice(0, 3000)),
       c.env.DB.prepare("INSERT INTO job_events (id, job_id, user_id, kind, detail) VALUES (?, ?, ?, 'created', ?)").bind(newId(), id, user.id, `Imported from NetSuite (${JOB_TYPE_LABELS[r.jobType]})`),
     );
@@ -150,5 +157,7 @@ importRoutes.post("/", async (c) => {
     stmts.push(c.env.DB.prepare("INSERT INTO job_events (id, job_id, user_id, kind, detail) VALUES (?, ?, ?, 'netsuite', 'Not in NetSuite In Progress list anymore')").bind(newId(), m.id, user.id));
   }
   for (let i = 0; i < stmts.length; i += 80) await c.env.DB.batch(stmts.slice(i, i + 80));
+  // Tell each new customer we've got their order (repos and INV hauls are skipped inside).
+  notifyLater(c.env, ctxOf(c), newIds);
   return c.json({ rows: preview, bad, added: toAdd.length, updated: updates.length, skipped: preview.length - toAdd.length - updates.length, missing, cleared: nowFound.length });
 });

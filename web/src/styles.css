@@ -732,3 +732,18 @@ body.pointer-dragging, body.pointer-dragging * { cursor: grabbing !important; us
 .collect-banner .link-btn { justify-self: start; }
 .cash-banner { border-color: #16a34a; }
 .cash-chip { gap: 12px; padding: 8px 10px; }
+
+/* Customer messages */
+.cm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.cm-samples { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.cm-pre { white-space: pre-wrap; font: inherit; font-size: 13px; background: #f8fafc; border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin: 4px 0 0; }
+.cm-row { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; padding: 6px 0; border-top: 1px solid var(--line); }
+.cm-row:first-child { border-top: 0; }
+.drawer-sec .cm-row:first-of-type { margin-top: 8px; }
+.pill.cm-sent { background: #e7f6ec; color: #1e6b3a; }
+.pill.cm-failed { background: #fdecec; color: #a12b2b; }
+.err-inline { color: #a12b2b; }
+.cm-page .card { padding: 14px 16px; }
+.cm-toggle label { display: flex !important; flex-direction: row !important; justify-content: flex-start; font-size: 15px; }
+.cm-toggle input[type=checkbox] { width: 18px; height: 18px; margin: 0; }
+.cm-test input { width: 240px; max-width: 100%; }

@@ -7,6 +7,8 @@ export interface ImportRow {
   address: string;
   city: string;
   phone: string;
+  /** Customer email, for the "we got your order" message. */
+  email: string;
   serial: string;
   balanceCents: number | null;
   jobType: JobType;
@@ -82,7 +84,8 @@ function fromObject(o: Record<string, unknown>): ImportRow {
     customerName: pick(o, "customername", "customer", "name"),
     address: pick(o, "address", "deliveryaddress", "street"),
     city: pick(o, "city", "town"),
-    phone: pick(o, "phone", "phonenumber", "tel", "mobile"),
+    phone: pick(o, "phone", "phonenumber", "tel", "mobile", "cell"),
+    email: pick(o, "email", "emailaddress", "customeremail", "mail"),
     serial: pick(o, "serial", "serialnumber", "buildinginventorynumber", "inventorynumber", "sn").toUpperCase(),
     balanceCents: parseMoney(balanceRaw),
     // Not Started tasks are almost always shop builds: use that when the type doesn't say otherwise.
@@ -150,6 +153,7 @@ export function parseImport(text: string): ParsedImport {
       address: parts[1] ?? "",
       city: parts[2] ?? "",
       phone: parts[3] ?? "",
+      email: (parts[9] ?? "").includes("@") ? parts[9]! : "",
       serial: (parts[4] ?? "").toUpperCase(),
       balanceCents: parseMoney(parts[5]),
       jobType: parseJobType(parts[6]),
@@ -187,7 +191,8 @@ export function importInstructions(siteUrl: string): string {
           Open each PDF and read it; take a screenshot of it if you can't select the text. Use the full address as printed.
      If the paperwork shows more than one address, use the delivery/site address; put the others in tloAddresses for repos.
    - city
-   - phone
+   - phone (the customer's cell number if there's more than one)
+   - email (the customer's email address, if the job, customer record or paperwork has one; leave blank if not)
    - serial (the Building Inventory Number, like ULB-305353-1016-092126)
    - balance (balance due in dollars; 0 if none)
    - jobType (one of: New, Used, Shop Build, INV Haul, Repo, Attempted Repo; use New if you can't tell)
@@ -206,11 +211,11 @@ export function importInstructions(siteUrl: string): string {
    If the list doesn't show something, open that job's record and its attached paperwork to find it (phone and serial are
    usually on the contract too). If it truly isn't there, leave it blank.
 3. Open ${siteUrl}/import (I'm already signed in), paste everything into the big box as a JSON list, for example:
-   [{"status":"In Progress","customerName":"William Temples","address":"670 Park Ave, Moody, AL 35004","city":"Moody","phone":"(205) 555-0100","serial":"ULB-305353-1016-092126","balance":0,"jobType":"New","lot":"Moody"},
+   [{"status":"In Progress","customerName":"William Temples","address":"670 Park Ave, Moody, AL 35004","city":"Moody","phone":"(205) 555-0100","email":"wtemples@example.com","serial":"ULB-305353-1016-092126","balance":0,"jobType":"New","lot":"Moody"},
     {"status":"Not Started","customerName":"Dana Hill","address":"18 Ridge Rd, Gadsden, AL 35901","city":"Gadsden","phone":"(256) 555-0177","serial":"ULBC-412233-1224-110126","balance":0,"jobType":"Shop Build","lot":"South Fulton"},
     {"status":"In Progress","customerName":"Rex Owens","address":"77 Pine Hollow Ln, Decatur, AL 35603","city":"Decatur","phone":"(256) 555-0142","serial":"UCC-34543-1232-090356","balance":940,"jobType":"Repo","tloAddresses":["12 Oak St, Hartselle, AL 35640"]}]
 4. Click "Preview", then click the blue Add / Fill in button. New jobs are added; jobs already on the site only get missing
-   details filled in (address, phone, TLO addresses, balance). Not Started shop builds go to the Shop builds tab, not the pipeline.
+   details filled in (address, phone, email, TLO addresses, balance). Not Started shop builds go to the Shop builds tab, not the pipeline.
 5. Tell me how many jobs were added or filled in, list any you couldn't read, and list any jobs the page says are
    "On the site but not in NetSuite".`;
 }
