@@ -11,8 +11,8 @@ export interface SerialInfo {
  * Serial pattern: one prefix letter, the style letters, then groups. The third group is width+length.
  * UCC-34543-1232-090356 -> style CC, 12x32. (3-digit size groups like 812 mean 8x12.)
  */
-/** Style codes that mean the same building as another code on the price sheet: UCLC is priced like ULBC, UPG like G, UPLG like LG. */
-export const STYLE_ALIASES: Record<string, string> = { CLC: "LBC", PG: "G", PLG: "LG" };
+/** Style codes that mean the same building as another code on the price sheet: UCLC is priced like ULBC, UPG like G, UPLG like LG, UPCS like CS (same price as GS). */
+export const STYLE_ALIASES: Record<string, string> = { CLC: "LBC", PG: "G", PLG: "LG", PCS: "CS" };
 
 export function parseSerial(serial: string): SerialInfo | null {
   // PREFIX+STYLE - number (may end in a letter, e.g. 239437E) - SIZE - date, then optional suffixes like -RAR, -RRR, -PCRR.

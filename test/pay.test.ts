@@ -123,6 +123,8 @@ describe("serial style aliases", () => {
     expect(parseSerial("PG-123456-1020-090124")?.style).toBe("G");
     expect(parseSerial("UPLG-123456-1224-090124")?.style).toBe("LG");
     expect(parseSerial("PLG-123456-1224-090124")?.style).toBe("LG");
+    expect(parseSerial("UPCS-123456-1016-090124")?.style).toBe("CS");
+    expect(parseSerial("MPCS-123456-1016-090124")?.style).toBe("CS");
     expect(parseSerial("MPLG-123456-1224-090124")).toEqual({ style: "LG", width: 12, length: 24 });
     expect(parseSerial("MLBC-123456-1224-090124")).toEqual(parseSerial("ULBC-123456-1224-090124"));
     expect(parseSerial("UCLC-123456-1224-090124")?.style).toBe("LBC");
