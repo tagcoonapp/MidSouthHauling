@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import type { CustomerMessage } from "../../shared/domain";
 import { requirePermission } from "../auth";
 import type { AppEnv } from "../env";
-import { FROM_EMAIL, OFFICE_PHONE, emailReady, messageFor, notifyJob, notifySettings, sendEmail, sendSms, smsReady, toE164, validEmail } from "../notify";
+import { FROM_EMAIL, REPLY_TO, OFFICE_PHONE, emailReady, messageFor, notifyJob, notifySettings, sendEmail, sendSms, smsReady, toE164, validEmail } from "../notify";
 
 export const notifyRoutes = new Hono<AppEnv>();
 notifyRoutes.use("*", requirePermission("editSchedule"));
@@ -20,7 +20,7 @@ notifyRoutes.get("/", async (c) => {
   const on = await notifySettings(c.env.DB);
   const { results } = await c.env.DB.prepare(`${SELECT} ORDER BY m.created_at DESC LIMIT 100`).all<Row>();
   return c.json({
-    email: { on: on.email, ready: emailReady(c.env), from: FROM_EMAIL },
+    email: { on: on.email, ready: emailReady(c.env), from: FROM_EMAIL, replyTo: REPLY_TO },
     sms: { on: on.sms, ready: smsReady(c.env), from: c.env.TWILIO_FROM ?? null },
     officePhone: OFFICE_PHONE,
     samples: {

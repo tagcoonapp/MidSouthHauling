@@ -27,8 +27,8 @@
   // Text alerts for new quote requests: email to the office phone's Verizon text address (verified in Email Routing).
   "send_email": [
     { "name": "ALERT_EMAIL", "destination_address": "2563993967@vtext.com" },
-    // Customer "we got your order" emails (Cloudflare Email Sending; midsouthsheds.com must be onboarded for sending).
-    { "name": "CUSTOMER_EMAIL", "allowed_sender_addresses": ["info@midsouthsheds.com"] }
+    // Customer "we got your order" emails (Cloudflare Email Sending; mail.midsouthsheds.com is onboarded for sending; replies go to info@midsouthsheds.com).
+    { "name": "CUSTOMER_EMAIL", "allowed_sender_addresses": ["info@mail.midsouthsheds.com"] }
   ],
   "vars": {
     "ALERT_TO": "2563993967@vtext.com",

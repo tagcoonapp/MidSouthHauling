@@ -7,7 +7,9 @@ import { newId } from "./auth";
 import type { Env } from "./env";
 
 export const OFFICE_PHONE = "(256) 399-3562";
-export const FROM_EMAIL = "info@midsouthsheds.com";
+/** Sent from the mail. subdomain (onboarded for Email Sending); replies go to the main inbox. */
+export const FROM_EMAIL = "info@mail.midsouthsheds.com";
+export const REPLY_TO = "info@midsouthsheds.com";
 
 export interface NotifyJob {
   id: string;
@@ -148,7 +150,7 @@ export async function notifySettings(db: D1Database): Promise<{ email: boolean; 
 
 export async function sendEmail(env: Env, to: string, m: { subject: string; text: string; html?: string }): Promise<void> {
   if (!env.CUSTOMER_EMAIL) throw new Error("Email sending isn't set up.");
-  await env.CUSTOMER_EMAIL.send({ from: { email: FROM_EMAIL, name: "Mid South Hauling" }, to, subject: m.subject, text: m.text, ...(m.html ? { html: m.html } : {}) });
+  await env.CUSTOMER_EMAIL.send({ from: { email: FROM_EMAIL, name: "Mid South Hauling" }, to, replyTo: REPLY_TO, subject: m.subject, text: m.text, ...(m.html ? { html: m.html } : {}) });
 }
 
 export async function sendSms(env: Env, to: string, body: string, mediaUrl: string | null = null): Promise<string> {

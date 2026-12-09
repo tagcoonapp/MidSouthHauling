@@ -7,7 +7,7 @@ import { fmtDateTime } from "../util";
 
 interface Sample { subject: string; text: string; sms: string }
 interface NotifyState {
-  email: { on: boolean; ready: boolean; from: string };
+  email: { on: boolean; ready: boolean; from: string; replyTo: string };
   sms: { on: boolean; ready: boolean; from: string | null };
   officePhone: string;
   samples: { delivery: Sample; shopBuild: Sample; privateMove: Sample };
@@ -88,7 +88,7 @@ export function CustomerMessagesPage() {
         <>
           <div className="cm-grid">
             <Toggle label="Email customers" on={d.email.on} ready={d.email.ready} busy={save.isPending} onChange={(v) => save.mutate({ email: v })}
-              help={d.email.ready ? `Sent from ${d.email.from} to the customer email on the job.` : `Needs midsouthsheds.com set up for sending in Cloudflare (Email Service → Email Sending).`} />
+              help={d.email.ready ? `Sent from ${d.email.from} to the customer email on the job. Replies go to ${d.email.replyTo}.` : `Needs midsouthsheds.com set up for sending in Cloudflare (Email Service → Email Sending).`} />
             <Toggle label="Text customers" on={d.sms.on} ready={d.sms.ready} busy={save.isPending} onChange={(v) => save.mutate({ sms: v })}
               help={d.sms.ready ? `Sent from ${d.sms.from} to the phone on the job. Customers can reply STOP.` : "Needs a Twilio number. Add it in Cloudflare and this switch turns on."} />
           </div>

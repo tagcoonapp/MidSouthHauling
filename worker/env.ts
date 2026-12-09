@@ -12,7 +12,7 @@ export interface Env {
   /** e.g. 2563993967@vtext.com (must be a verified destination in Email Routing). */
   ALERT_TO?: string;
   /** Customer "we got your order" emails: Cloudflare Email Sending binding (any recipient). */
-  CUSTOMER_EMAIL?: { send(msg: { from: string | { email: string; name?: string }; to: string; subject: string; text: string; html?: string }): Promise<unknown> };
+  CUSTOMER_EMAIL?: { send(msg: { from: string | { email: string; name?: string }; to: string; replyTo?: string; subject: string; text: string; html?: string }): Promise<unknown> };
   /** Customer texts through Twilio. Secrets, set on the worker in Cloudflare. */
   TWILIO_ACCOUNT_SID?: string;
   TWILIO_AUTH_TOKEN?: string;
