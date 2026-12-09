@@ -19,6 +19,7 @@ export interface SessionUser {
   username: string;
   role: Role;
   color: string;
+  confirms_collections?: number;
 }
 
 export type AppEnv = { Bindings: Env; Variables: { user: SessionUser } };

@@ -722,3 +722,13 @@ body.pointer-dragging, body.pointer-dragging * { cursor: grabbing !important; us
 .pay-amt:hover .pay-pen { opacity: 1; }
 .pay-edit { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 2px; }
 .pay-edit input { width: 96px; text-align: right; padding: 4px 6px; }
+
+/* Driver: balance to collect, until ticked off */
+.collect-banners { display: grid; gap: 10px; margin: 12px 14px 0; }
+.collect-banner { background: #fef9c3; border: 2px solid #eab308; border-radius: 12px; padding: 12px 14px; display: grid; gap: 8px; }
+.collect-top { font-size: 17px; }
+.collect-check { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; background: #fff; border-radius: 10px; padding: 10px 12px; cursor: pointer; }
+.collect-check input { width: 24px; height: 24px; flex: none; }
+.collect-banner .link-btn { justify-self: start; }
+.cash-banner { border-color: #16a34a; }
+.cash-chip { gap: 12px; padding: 8px 10px; }

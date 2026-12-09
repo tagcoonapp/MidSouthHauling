@@ -7,6 +7,8 @@ import {
 import { api } from "../api";
 import { ErrorText, JobTypePill, Modal } from "../components/bits";
 import { DriverPay } from "../components/DriverPay";
+import { CashRecord } from "../components/CashCollections";
+import { useMe } from "../App";
 import { addDays, compressImage, fmtDay, jobTypeLabel, weekStart } from "../util";
 
 const usd = (c: number) => (c / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
@@ -54,6 +56,7 @@ const dollars = (c: number | null) => (c === null ? null : (c / 100).toFixed(2))
 /** Scheduler and owners: money in and out, driver pay, fuel, truck costs. Drivers never get here. */
 export function Accounting() {
   const qc = useQueryClient();
+  const me = useMe().data;
   const [preset, setPreset] = useState<Preset>("this-month");
   const [[from, to], setRange] = useState<[string, string]>(rangeFor("this-month"));
   const q = useQuery({ queryKey: ["accounting", from, to], queryFn: () => api.get<AccountingReport>(`/accounting?from=${from}&to=${to}`) });
@@ -140,6 +143,7 @@ export function Accounting() {
 
       {/* ---------- Driver pay (this pay week, history behind a button) ---------- */}
       <DriverPay report={r} />
+      {me && <CashRecord me={me} />}
 
       {/* ---------- By job type ---------- */}
       <section className="acct-sec">

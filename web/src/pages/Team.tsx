@@ -70,15 +70,18 @@ function PersonModal({ me, person, onClose }: { me: Me; person?: TeamMember; onC
   const [haul, setHaul] = useState(pctStr(person?.payHaulPct));
   const [repo, setRepo] = useState(pctStr(person?.payRepoPct));
   const [home, setHome] = useState(person?.homeAddress ?? "");
+  const [confirmsCash, setConfirmsCash] = useState(!!person?.confirmsCollections);
   const save = useMutation({
     mutationFn: async () => {
       const pay = role === "driver" ? {
         payHaulPct: haul.trim() === "" ? null : haul, payRepoPct: repo.trim() === "" ? null : repo,
         ...(home.trim() !== (person?.homeAddress ?? "") ? { homeAddress: home } : {}),
       } : {};
-      if (person) return api.patch(`/team/${person.id}`, { name, role, color: color || undefined, password: password || undefined, ...pay });
+      const office = role !== "driver" ? { confirmsCollections: confirmsCash } : {};
+      if (person) return api.patch(`/team/${person.id}`, { name, role, color: color || undefined, password: password || undefined, ...pay, ...office });
       const made = await api.post<TeamMember>("/team", { name, username, role, color: color || undefined, password });
       if (role === "driver" && (haul || repo || home)) await api.patch(`/team/${made.id}`, pay);
+      if (role !== "driver" && confirmsCash) await api.patch(`/team/${made.id}`, office);
       return made;
     },
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["team"] }); onClose(); },
@@ -100,6 +103,12 @@ function PersonModal({ me, person, onClose }: { me: Me; person?: TeamMember; onC
             <button type="button" key={c} className={`swatch${color === c ? " on" : ""}`} style={{ background: c }} onClick={() => setColor(c)} aria-label={c} />
           ))}
         </div>
+        {role !== "driver" && (
+          <label className="checkbox">
+            <input type="checkbox" checked={confirmsCash} onChange={(e) => setConfirmsCash(e.target.checked)} />
+            <span>Confirms drivers' cash collections</span>
+          </label>
+        )}
         {role === "driver" && (
           <>
             <label>Home (where their day starts and ends, for Suggest schedule)

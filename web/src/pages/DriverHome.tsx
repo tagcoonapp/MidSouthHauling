@@ -5,6 +5,7 @@ import { api } from "../api";
 import { CallPill, JobTypePill, StagePill, TeamHaulBanner } from "../components/bits";
 import { addDays, fmtDateTime, fmtDay, appleMapsUrl, weekStart, addressLine } from "../util";
 import { centroid, useWeather, WeatherBadge } from "../weather";
+import { CollectBanners } from "../components/CashCollections";
 
 type Tab = "today" | "week" | "log";
 
@@ -75,6 +76,7 @@ function JobCard({ job, me }: { job: DriverJob; me: Me }) {
 export function DriverHome({ me, tab = "today" }: { me: Me; tab?: Tab }) {
   return (
     <DriverShell me={me}>
+      <CollectBanners />
       {tab === "log" ? <LogTab /> : <ScheduleTab me={me} week={tab === "week"} />}
     </DriverShell>
   );

@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { CashToConfirm } from "../components/CashCollections";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CALL_STATUSES, JOB_TYPES, type JobType, type Me, type OfficeJob, type TeamMember } from "../../../shared/domain";
 import { api } from "../api";
@@ -419,6 +420,7 @@ export function Board({ me }: { me: Me }) {
           {CALL_STATUSES.map((s) => <CallPill key={s} status={s} />)}
         </span>
       </div>
+      <CashToConfirm me={me} />
       {newInquiries.length > 0 && (
         <div className="inq-banner">
           <div className="row">

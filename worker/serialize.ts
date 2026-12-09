@@ -55,6 +55,7 @@ export interface JobRow {
   tlo_notes?: string;
   missing_from_netsuite_at?: string | null;
   shop_hold?: number;
+  collect_ack?: string | null;
   at_moody_at?: string | null;
   at_moody_by_name?: string | null;
   missed_date?: string | null;

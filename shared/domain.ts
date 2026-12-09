@@ -202,6 +202,8 @@ export interface Me {
   role: Role;
   color: string;
   permissions: Permissions;
+  /** Confirms drivers' cash collections (set on the Team page). */
+  confirmsCollections: boolean;
 }
 
 export interface TeamMember {
@@ -218,6 +220,8 @@ export interface TeamMember {
   homeAddress?: string;
   homeLat?: number | null;
   homeLng?: number | null;
+  /** Office: confirms drivers' cash collections. */
+  confirmsCollections?: boolean;
 }
 
 export interface Photo {
@@ -503,4 +507,26 @@ export interface Payout {
   byName: string | null;
   jobCount: number;
   totalCents: number;
+}
+
+/** A balance the driver has to collect, shown as a banner until they tick it off. */
+export interface CollectBanner {
+  jobId: string;
+  customerName: string;
+  date: string | null;
+  collectCents: number;
+}
+
+/** A cash collection for the office to confirm, and the record of them under Accounting. */
+export interface CashCollection {
+  jobId: string;
+  customerName: string;
+  date: string | null;
+  driverName: string | null;
+  driverColor: string | null;
+  balanceCents: number;
+  collectedCents: number | null;
+  ackAt: string;
+  confirmedAt: string | null;
+  confirmedByName: string | null;
 }

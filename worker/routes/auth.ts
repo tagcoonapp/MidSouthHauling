@@ -69,7 +69,8 @@ authRoutes.post("/logout", async (c) => {
 
 authRoutes.get("/me", requireUser, (c) => {
   const u = c.get("user");
-  const me: Me = { ...u, permissions: permissionsFor(u.role) };
+  const { confirms_collections, ...rest } = u;
+  const me: Me = { ...rest, permissions: permissionsFor(u.role), confirmsCollections: !!confirms_collections };
   return c.json(me);
 });
 

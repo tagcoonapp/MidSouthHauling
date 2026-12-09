@@ -17,6 +17,7 @@ import {
   NO_EXPENSE,
   permissionsFor,
   type ApprovedExpense,
+  type CashCollection,
   type JobEvent,
   type JobType,
 } from "../../shared/domain";
@@ -31,6 +32,7 @@ import type { AppEnv, SessionUser } from "../env";
 import { toDriverJob, toOfficeJob, type JobRow, type PhotoRow } from "../serialize";
 
 export const jobRoutes = new Hono<AppEnv>();
+export const listRoutes = new Hono<AppEnv>();
 
 type C = Context<AppEnv>;
 
@@ -452,6 +454,81 @@ jobRoutes.post("/:id/undo-moody", requirePermission("editSchedule"), async (c) =
   return c.json({ ok: true });
 });
 
+
+// ---------- Balances: driver banner, cash confirmations ----------
+
+/** Cash collections start with this feature: older jobs never get a banner. */
+const COLLECT_START = "2026-12-09";
+const COLLECTS_SQL = "j.job_type IN ('new','used','shop_build') AND j.balance_cents > 0";
+
+/** Balances this driver still has to tick off: today's and earlier jobs, until they say cash (or check/card). */
+listRoutes.get("/my/collections", async (c) => {
+  const user = c.get("user");
+  const today = localToday(c.env.TIMEZONE);
+  const { results } = await c.env.DB.prepare(
+    `SELECT j.id, j.customer_name, j.scheduled_date, j.balance_cents FROM jobs j
+     WHERE (j.driver_id = ?1 OR j.helper_driver_id = ?1) AND ${COLLECTS_SQL} AND j.collect_ack IS NULL
+       AND j.stage IN ('scheduled','submitted','approved') AND j.scheduled_date BETWEEN ?2 AND ?3
+       AND COALESCE(j.collected_method, '') NOT IN ('check','card')
+     ORDER BY j.scheduled_date, j.sort_order`,
+  ).bind(user.id, COLLECT_START, today).all<{ id: string; customer_name: string; scheduled_date: string | null; balance_cents: number }>();
+  return c.json(results.map((r) => ({ jobId: r.id, customerName: r.customer_name, date: r.scheduled_date, collectCents: r.balance_cents })));
+});
+
+/** Driver: "I collected it in cash" (goes to the office to confirm) or "paid by check or card" (no record). */
+jobRoutes.post("/:id/collected", requirePermission("submitJobs"), async (c) => {
+  const user = c.get("user");
+  const job = await getJob(c.env.DB, c.req.param("id"));
+  if (!job || !canSee(user, job)) return c.json({ error: "Job not found." }, 404);
+  const b = await c.req.json().catch(() => ({}));
+  const how = b.how === "cash" ? "cash" : b.how === "noncash" ? "noncash" : null;
+  if (!how) return c.json({ error: "Pick cash, or check or card." }, 400);
+  if (job.collect_ack) return c.json({ ok: true });
+  const sets = ["collect_ack = ?", "collect_ack_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')", "collect_ack_by = ?"];
+  // Cash: fill the job's "collected" answers too, if the driver hasn't yet.
+  if (how === "cash" && job.stage === "scheduled") sets.push("collected_cents = COALESCE(collected_cents, balance_cents)", "collected_method = COALESCE(collected_method, 'cash')");
+  await c.env.DB.prepare(`UPDATE jobs SET ${sets.join(", ")} WHERE id = ? AND collect_ack IS NULL`).bind(how, user.id, job.id).run();
+  await logEvent(c.env.DB, job.id, user.id, "collected", how === "cash"
+    ? `${user.name} collected $${((job.balance_cents ?? 0) / 100).toFixed(2)} in cash: waiting for the office to confirm`
+    : `${user.name}: balance paid by check or card`);
+  return c.json({ ok: true });
+});
+
+const CASH_SELECT = `SELECT j.id, j.customer_name, j.scheduled_date, j.balance_cents, j.collected_cents, j.collect_ack_at, j.collect_confirmed_at,
+    u.name AS driver_name, u.color AS driver_color, k.name AS confirmed_by_name
+  FROM jobs j LEFT JOIN users u ON u.id = j.collect_ack_by LEFT JOIN users k ON k.id = j.collect_confirmed_by`;
+type CashRow = { id: string; customer_name: string; scheduled_date: string | null; balance_cents: number; collected_cents: number | null; collect_ack_at: string; collect_confirmed_at: string | null; driver_name: string | null; driver_color: string | null; confirmed_by_name: string | null };
+const toCash = (r: CashRow): CashCollection => ({
+  jobId: r.id, customerName: r.customer_name, date: r.scheduled_date, driverName: r.driver_name, driverColor: r.driver_color,
+  balanceCents: r.balance_cents, collectedCents: r.collected_cents, ackAt: r.collect_ack_at, confirmedAt: r.collect_confirmed_at, confirmedByName: r.confirmed_by_name,
+});
+
+/** Cash the drivers say they collected, waiting for the office to confirm. */
+listRoutes.get("/cash/pending", requirePermission("viewFinancial"), async (c) => {
+  const { results } = await c.env.DB.prepare(`${CASH_SELECT} WHERE j.collect_ack = 'cash' AND j.collect_confirmed_at IS NULL ORDER BY j.collect_ack_at`).all<CashRow>();
+  return c.json(results.map(toCash));
+});
+
+/** Every cash collection (the record under Accounting), newest first. */
+listRoutes.get("/cash/all", requirePermission("viewFinancial"), async (c) => {
+  const { results } = await c.env.DB.prepare(`${CASH_SELECT} WHERE j.collect_ack = 'cash' ORDER BY j.collect_ack_at DESC LIMIT 300`).all<CashRow>();
+  return c.json(results.map(toCash));
+});
+
+jobRoutes.post("/:id/cash-confirm", requirePermission("viewFinancial"), async (c) => {
+  const user = c.get("user");
+  if (!user.confirms_collections) return c.json({ error: "Only the people set to confirm cash (Team page) can do this." }, 403);
+  const job = await getJob(c.env.DB, c.req.param("id"));
+  if (!job || job.collect_ack !== "cash") return c.json({ error: "Not found." }, 404);
+  const undo = (await c.req.json().catch(() => ({}))).undo === true;
+  await c.env.DB.prepare(undo
+    ? "UPDATE jobs SET collect_confirmed_at = NULL, collect_confirmed_by = NULL WHERE id = ?"
+    : "UPDATE jobs SET collect_confirmed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), collect_confirmed_by = ? WHERE id = ? AND collect_confirmed_at IS NULL",
+  ).bind(...(undo ? [job.id] : [user.id, job.id])).run();
+  await logEvent(c.env.DB, job.id, user.id, "collected", undo ? `${user.name} un-confirmed the cash` : `${user.name} confirmed the cash came in`);
+  return c.json({ ok: true });
+});
+
 // ---------- Driver work: job type, notes, photos, submit ----------
 
 /**
@@ -719,7 +796,6 @@ jobRoutes.post("/:id/entered", requirePermission("approveExpenses"), async (c) =
 
 // ---------- Lists ----------
 
-export const listRoutes = new Hono<AppEnv>();
 
 /** A driver's own schedule for a date range. Never includes pipeline jobs or other drivers. */
 listRoutes.get("/my/schedule", async (c) => {
