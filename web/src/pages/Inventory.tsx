@@ -512,12 +512,7 @@ function ScanSerial({ itemId, label = "📷 Scan serial tag" }: { itemId: string
   const file = useRef<HTMLInputElement>(null);
   const scan = useMutation({
     mutationFn: async (f: File) => {
-      const fd = new FormData();
-      fd.append("photo", f);
-      fd.append("itemId", itemId);
-      const res = await fetch(`/api/inventory/tags`, { method: "POST", body: fd, credentials: "same-origin" });
-      const body = (await res.json().catch(() => ({}))) as { error?: string; note?: string; tag?: TagData; assignedTo?: string | null };
-      if (!res.ok) throw new Error(body.error ?? "Couldn't read it.");
+      const body = await postTag(f, { itemId });
       if (!body.assignedTo) throw new Error(body.note || body.tag?.error || "Couldn't read it. It's saved in Serial tags to sort.");
       return { serial: body.tag!.serial, confident: body.tag!.confident };
     },
@@ -539,21 +534,18 @@ interface TagData { id: string; serial: string; confident: boolean; lot: string;
 function UploadTags({ lot, label }: { lot: string; label: string }) {
   const qc = useQueryClient();
   const file = useRef<HTMLInputElement>(null);
-  const [progress, setProgress] = useState<{ done: number; total: number; matched: number; tray: number } | null>(null);
+  const [progress, setProgress] = useState<{ done: number; total: number; matched: number; tray: number; errors: string[] } | null>(null);
   const run = async (files: File[]) => {
-    const p = { done: 0, total: files.length, matched: 0, tray: 0 };
+    const p = { done: 0, total: files.length, matched: 0, tray: 0, errors: [] as string[] };
     setProgress({ ...p });
     for (const f of files) {
-      const fd = new FormData();
-      fd.append("photo", f);
-      fd.append("lot", lot);
       try {
-        const res = await fetch("/api/inventory/tags", { method: "POST", body: fd, credentials: "same-origin" });
-        const body = (await res.json().catch(() => ({}))) as { assignedTo?: string | null };
-        if (res.ok && body.assignedTo) p.matched++; else p.tray++;
-      } catch { p.tray++; }
+        const body = await postTag(f, { lot });
+        if (body.assignedTo) p.matched++; else p.tray++;
+      } catch (e) { p.errors.push(e instanceof Error ? e.message : String(e)); }
       p.done++;
-      setProgress({ ...p });
+      setProgress({ ...p, errors: [...p.errors] });
+      qc.invalidateQueries({ queryKey: ["inventory-tags"] });
     }
     qc.invalidateQueries({ queryKey: ["inventory"] });
     qc.invalidateQueries({ queryKey: ["inventory-tags"] });
@@ -566,9 +558,11 @@ function UploadTags({ lot, label }: { lot: string; label: string }) {
       {progress && (
         <span className="small">
           {busy ? `Reading ${progress.done + 1} of ${progress.total}…` : `Done: ${progress.matched} put on buildings`}
-          {progress.tray ? `, ${progress.tray} waiting in Serial tags to sort` : ""}
+          {progress.tray ? `, ${progress.tray} waiting in Serial tags to sort (top of the page)` : ""}
+          {progress.errors.length ? `, ${progress.errors.length} didn't upload` : ""}
         </span>
       )}
+      {progress?.errors.map((e, n) => <div key={n} className="small err-inline">{e}</div>)}
     </div>
   );
 }
@@ -622,4 +616,39 @@ function TrayTag({ tag, items }: { tag: TagData; items: InventoryItem[] }) {
       </div>
     </div>
   );
+}
+
+/** Phones hand over HEIC or huge pictures: redraw as a JPEG (max 2000px) so the serial reader can always open it. */
+async function toJpeg(file: File): Promise<File> {
+  const draw = (src: CanvasImageSource, w: number, h: number) => {
+    const scale = Math.min(1, 2000 / Math.max(w, h));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(w * scale);
+    canvas.height = Math.round(h * scale);
+    canvas.getContext("2d")!.drawImage(src, 0, 0, canvas.width, canvas.height);
+    return new Promise<File>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(new File([b], "tag.jpg", { type: "image/jpeg" })) : reject(new Error("no blob"))), "image/jpeg", 0.88));
+  };
+  try {
+    const bmp = await createImageBitmap(file);
+    return await draw(bmp, bmp.width, bmp.height);
+  } catch {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => { const i = new Image(); i.onload = () => resolve(i); i.onerror = reject; i.src = url; });
+      return await draw(img, img.naturalWidth, img.naturalHeight);
+    } catch {
+      if (["image/jpeg", "image/png", "image/webp"].includes(file.type)) return file;
+      throw new Error(`Couldn't open ${file.name || "this picture"} (${file.type || "unknown type"}). Try taking it with the Scan button, or set iPhone Settings > Camera > Formats > Most Compatible.`);
+    } finally { URL.revokeObjectURL(url); }
+  }
+}
+
+async function postTag(f: File, extra: Record<string, string>) {
+  const fd = new FormData();
+  fd.append("photo", await toJpeg(f));
+  for (const [k, v] of Object.entries(extra)) fd.append(k, v);
+  const res = await fetch("/api/inventory/tags", { method: "POST", body: fd, credentials: "same-origin" });
+  const body = (await res.json().catch(() => ({}))) as { error?: string; note?: string; tag?: TagData; assignedTo?: string | null };
+  if (!res.ok) throw new Error(body.error ?? `Upload failed (${res.status}).`);
+  return body;
 }
