@@ -4,6 +4,7 @@ import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { inventoryAccess } from "../../shared/domain";
 import { isInventoryLot, lotName, sameBuilding, sizeFromTitle } from "../../shared/inventory";
+import { buildListing } from "../../shared/listing";
 import { RETAIL_NAMES, retailPriceCents, salesSize, serialStyleSize } from "../../shared/retailPrices";
 import { cleanDiscounts, salesPrices } from "../../shared/sales";
 import { newId } from "../auth";
@@ -178,23 +179,34 @@ inventoryRoutes.delete("/photos/:pid", canEdit, async (c) => {
 // ---------- Claude writes the listing ----------
 
 const ListingSchema = z.object({
-  title: z.string().describe("Short marketplace title, e.g. '12x24 Lofted Barn - Rent to Own, Free Delivery'"),
-  description: z.string().describe("The full listing text"),
+  color: z.string().describe("Main siding color in one or two words, e.g. 'Green', 'Taupe', 'Light Gray'"),
+  style: z.string().describe("Building style for the title, e.g. 'Utility Storage Shed', 'Side Lofted Barn w/ 2 Windows', 'Lofted Barn Cabin', 'Center Cabin'"),
+  hook: z.string().describe("One short upbeat sentence to open with, e.g. 'Brand new utility shed at 20% off this month!' or 'Tons of room for the money!'"),
+  features: z.array(z.string()).describe("3-5 short bullets about the building, without the size: style, siding/trim/roof colors, doors, windows, loft, porch"),
+  goodFor: z.string().describe("One sentence on what it's good for, e.g. 'Good for a tiny house, cabin, hunting camp, guest house, home office, or workshop.'"),
 });
-const LISTING_SYSTEM = `You write listings for portable buildings (Premier Portable Buildings) sold from Brett's lots in northeast Alabama,
-posted on shedsofanniston.com and Facebook Marketplace. Write like a friendly local dealer: plain, upbeat, no hype words in all caps.
-Use only what the details and photos show. Never invent features, dimensions, prices, warranties or financing terms that aren't given.
-Include: new or used, the size and style, what's notable in the photos (doors, windows, loft, porch, color, roof), the lot it's on,
-and ALL the pricing in the description, exactly as given: the cash price, the rent-to-own down payment and the monthly payment plus tax
-(only the numbers given; don't work out any others). The Facebook price box shows only the down payment, so make it clear early in the
-description that the price shown is the down payment, then list the cash price, down payment and monthly payment. End with a line inviting them to message or call (256) 399-3562.
-Keep the description under 1,200 characters. No emojis in the title.
+const LISTING_SYSTEM = `You fill in the photo-based parts of listings for portable buildings (Premier Portable Buildings) sold from Brett's
+lots in northeast Alabama on shedsofanniston.com and Facebook Marketplace. The site adds the pricing, size, location and phone number
+itself, so never write prices, sizes, payments or addresses. Write like a friendly local dealer: plain and upbeat.
 
-Look at every photo to describe the building itself as it came from Premier: style, size, color, trim, roof, doors, windows, loft,
-porch. For USED buildings, ignore anything a previous owner added or changed: interior finish work (insulation, drywall, paneling,
-paint inside, flooring), wiring, lights, outlets, AC units, plumbing, shelving, workbenches, furniture, stuff stored inside, and
-any damage or wear. Don't mention any of it, even if it's in the photos. Only Brett's notes may add something beyond the building
-itself; if his notes mention a feature, you may include it.`;
+Example of the parts for a new 10x16 utility shed:
+color "Green"; style "Utility Storage Shed"; hook "Brand new utility shed at 20% off this month!";
+features ["Classic utility style with tall walls", "Sage green siding with white trim and gray metal roof", "Double doors on the end"];
+goodFor "Great for storing your mower, tools, and yard equipment."
+Example for a used 12x32 center lofted barn cabin:
+color "Taupe"; style "Center Lofted Barn Cabin"; hook "Clean building, ready for its next owner!";
+features ["Center porch lofted barn cabin layout", "Lofts for extra overhead storage", "Taupe siding with white trim and metal roof", "Windows for natural light"];
+goodFor "Good for a tiny house, cabin, hunting camp, guest house, home office, or workshop."
+
+The style comes from the serial's style name given to you (Lofted Barn, Side Lofted Barn, Utility, Center Cabin...); you may add
+"Storage Shed" to small utility/barn styles, or "w/ 2 Windows" style details you can see. Use only what the photos and notes show;
+never invent features.
+
+Look at every photo to describe the building itself as it came from Premier: style, color, trim, roof, doors, windows, loft, porch.
+For USED buildings, ignore anything a previous owner added or changed: interior finish work (insulation, drywall, paneling, paint
+inside, flooring), wiring, lights, outlets, AC units, plumbing, shelving, workbenches, furniture, stuff stored inside, and any damage
+or wear. Don't mention any of it, even if it's in the photos. Only Brett's notes may add something beyond the building itself; if
+his notes mention a feature, you may include it.`;
 
 function toBase64(buf: ArrayBuffer): string {
   let s = "";
@@ -218,19 +230,14 @@ async function writeListing(env: AppEnv["Bindings"], id: string): Promise<string
   }
   const ep = effectivePrice(row, await loadDiscounts(env.DB));
   const sp = salesPrices(row.serial, ep.cents, ep.condition);
-  const dollars = (c: number) => `$${(c / 100).toLocaleString("en-US", { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
+  const condition = row.condition === "used" ? "used" : "new";
   const facts = [
-    row.serial && `Serial: ${row.serial}`,
     salesSize(row.serial) && `Style and size (from the serial): ${salesSize(row.serial)}`,
-    row.lot && `Lot: ${lotName(row.lot)}, AL`,
-    `Condition: ${row.condition === "used" ? "used" : "new"}`,
-    ep.sheet !== null && !row.price_manual && `Retail price: ${dollars(ep.sheet)}, ${ep.pct}% off`,
-    ep.cents !== null && `Cash price: ${dollars(ep.cents)}`,
-    sp.downCents !== null && `Rent-to-own down payment: ${dollars(sp.downCents)}`,
-    sp.monthlyCents !== null && `Rent-to-own monthly payment: ${dollars(sp.monthlyCents)}/month plus tax (always say "plus tax" with the monthly payment)`,
+    `Condition: ${condition}`,
+    ep.pct && !row.price_manual && `Discount: ${ep.pct}% off`,
     row.details && `Brett's notes: ${row.details}`,
   ].filter(Boolean).join("\n");
-  content.push({ type: "text", text: `${facts || "No details given."}\n\nWrite the listing title and description.` });
+  content.push({ type: "text", text: `${facts || "No details given."}\n\nFill in the listing parts.` });
   try {
     const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 2, timeout: 90_000 });
     const res = await client.messages.parse({
@@ -240,14 +247,39 @@ async function writeListing(env: AppEnv["Bindings"], id: string): Promise<string
       output_config: { format: zodOutputFormat(ListingSchema) },
       messages: [{ role: "user", content }],
     });
-    const out = res.parsed_output as z.infer<typeof ListingSchema> | null;
-    if (!out) return "Claude's answer was incomplete. Try again.";
+    const parts = res.parsed_output as z.infer<typeof ListingSchema> | null;
+    if (!parts) return "Claude's answer was incomplete. Try again.";
+    const out = buildListing(parts, {
+      serial: row.serial, condition, lot: row.lot, cashCents: ep.cents, sheetCents: ep.sheet,
+      pct: row.price_manual ? null : ep.pct, downCents: sp.downCents, monthlyCents: sp.monthlyCents,
+    });
     await env.DB.prepare("UPDATE inventory SET title = ?, description = ?, listing_auto = 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?")
       .bind(out.title.slice(0, 200), out.description.slice(0, 8000), row.id).run();
     return "";
   } catch (e) {
     return `Claude couldn't write it: ${e instanceof Error ? e.message : String(e)}`;
   }
+}
+
+/** Catch-up: write listings for buildings on the lot that have pictures but no listing yet (e.g. uploaded before auto-writing).
+ * Each row is claimed first so overlapping runs never write the same building twice. */
+export async function writeMissingListings(env: AppEnv["Bindings"], max = 12, parallel = 4): Promise<number> {
+  const { results } = await env.DB.prepare(
+    `SELECT i.id FROM inventory i WHERE i.status = 'available' AND i.title = ''
+       AND EXISTS (SELECT 1 FROM inventory_photos p WHERE p.item_id = i.id) ORDER BY i.created_at LIMIT ?`,
+  ).bind(max).all<{ id: string }>();
+  let done = 0;
+  const queue = [...results];
+  await Promise.all(Array.from({ length: parallel }, async () => {
+    for (let r = queue.shift(); r; r = queue.shift()) {
+      const claim = await env.DB.prepare("UPDATE inventory SET title = 'Writing listing…' WHERE id = ? AND title = ''").bind(r.id).run();
+      if (!claim.meta.changes) continue;
+      const err = await writeListing(env, r.id).catch((e) => String(e));
+      if (err) { console.error("listing", r.id, err); await env.DB.prepare("UPDATE inventory SET title = '' WHERE id = ? AND title = 'Writing listing…'").bind(r.id).run(); }
+      else done++;
+    }
+  }));
+  return done;
 }
 
 /** Rewrite in the background unless Brett has edited the listing himself. */
