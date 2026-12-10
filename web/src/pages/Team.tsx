@@ -71,17 +71,18 @@ function PersonModal({ me, person, onClose }: { me: Me; person?: TeamMember; onC
   const [repo, setRepo] = useState(pctStr(person?.payRepoPct));
   const [home, setHome] = useState(person?.homeAddress ?? "");
   const [confirmsCash, setConfirmsCash] = useState(!!person?.confirmsCollections);
+  const [seesInv, setSeesInv] = useState<number>(person?.seesInventory ?? 0);
   const save = useMutation({
     mutationFn: async () => {
       const pay = role === "driver" ? {
         payHaulPct: haul.trim() === "" ? null : haul, payRepoPct: repo.trim() === "" ? null : repo,
         ...(home.trim() !== (person?.homeAddress ?? "") ? { homeAddress: home } : {}),
       } : {};
-      const office = role !== "driver" ? { confirmsCollections: confirmsCash } : {};
+      const office = role !== "driver" ? { confirmsCollections: confirmsCash, seesInventory: seesInv } : { seesInventory: seesInv };
       if (person) return api.patch(`/team/${person.id}`, { name, role, color: color || undefined, password: password || undefined, ...pay, ...office });
       const made = await api.post<TeamMember>("/team", { name, username, role, color: color || undefined, password });
       if (role === "driver" && (haul || repo || home)) await api.patch(`/team/${made.id}`, pay);
-      if (role !== "driver" && confirmsCash) await api.patch(`/team/${made.id}`, office);
+      if ((role !== "driver" && confirmsCash) || seesInv) await api.patch(`/team/${made.id}`, office);
       return made;
     },
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["team"] }); onClose(); },
@@ -107,6 +108,15 @@ function PersonModal({ me, person, onClose }: { me: Me; person?: TeamMember; onC
           <label className="checkbox">
             <input type="checkbox" checked={confirmsCash} onChange={(e) => setConfirmsCash(e.target.checked)} />
             <span>Confirms drivers' cash collections</span>
+          </label>
+        )}
+        {role !== "scheduler" && (
+          <label>Inventory tab
+            <select value={seesInv} onChange={(e) => setSeesInv(Number(e.target.value))}>
+              <option value={0}>No access</option>
+              <option value={1}>Look only (see serials and photos)</option>
+              <option value={2}>Add & edit buildings</option>
+            </select>
           </label>
         )}
         {role === "driver" && (

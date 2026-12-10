@@ -22,6 +22,8 @@ import { PrivateMoves } from "./pages/PrivateMoves";
 import { SchedulingNotes } from "./pages/SchedulingNotes";
 import { ShopBuilds } from "./pages/ShopBuilds";
 import { CustomerMessagesPage } from "./components/CustomerMessages";
+import { InventoryPage } from "./pages/Inventory";
+import { DriverShell } from "./pages/DriverHome";
 
 export function useMe() {
   return useQuery({
@@ -69,6 +71,7 @@ export function App() {
         <Route path="/week" element={<DriverHome me={user} tab="week" />} />
         <Route path="/fuel" element={<DriverFuel me={user} />} />
         <Route path="/add-inv" element={<DriverAddInv me={user} />} />
+        {user.inventory && <Route path="/inventory" element={<DriverShell me={user}><div className="pad-x" style={{ paddingTop: 12 }}><InventoryPage me={user} mobile /></div></DriverShell>} />}
         <Route path="/job/:id" element={<DriverJobPage />} />
         <Route path="/account" element={<Account me={user} />} />
         <Route path="*" element={<Navigate to="/" replace />} />
@@ -85,6 +88,7 @@ export function App() {
         {user.permissions.editSchedule && <Route path="/notes" element={<SchedulingNotes />} />}
         {user.permissions.editSchedule && <Route path="/moves" element={<PrivateMoves />} />}
         {user.permissions.editSchedule && <Route path="/messages" element={<CustomerMessagesPage />} />}
+        {user.inventory && <Route path="/inventory" element={<InventoryPage me={user} />} />}
         {user.permissions.viewPipeline && <Route path="/shop" element={<ShopBuilds />} />}
         {user.permissions.viewFinancial && <Route path="/accounting" element={<Accounting />} />}
         {user.permissions.editSchedule && <Route path="/import" element={<ImportPage />} />}

@@ -75,7 +75,7 @@ export const requireUser: MiddlewareHandler<AppEnv> = async (c, next) => {
   const token = getCookie(c, COOKIE);
   if (!token) return c.json({ error: "Please sign in." }, 401);
   const row = await c.env.DB.prepare(
-    `SELECT u.id, u.name, u.username, u.role, u.color, u.confirms_collections FROM sessions s JOIN users u ON u.id = s.user_id
+    `SELECT u.id, u.name, u.username, u.role, u.color, u.confirms_collections, u.sees_inventory FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ? AND s.expires_at > ? AND u.active = 1`,
   )
     .bind(await sha256Hex(token), new Date().toISOString())

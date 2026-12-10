@@ -52,6 +52,7 @@ export function OfficeLayout({ me }: { me: Me }) {
             <NavLink to="/moves">Private moves {newInq ? <span className="badge">{newInq}</span> : null}</NavLink>
           )}
           {me.permissions.editSchedule && <NavLink to="/messages">Customer msgs</NavLink>}
+          {me.inventory && <NavLink to="/inventory">Inventory</NavLink>}
           {me.permissions.editSchedule && (
             <NavLink to="/notes">Sched. notes {notes.data?.length ? <span className="badge soft">{notes.data.length}</span> : null}</NavLink>
           )}

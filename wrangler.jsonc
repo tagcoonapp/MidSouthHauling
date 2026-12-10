@@ -32,6 +32,7 @@
   ],
   "vars": {
     "ALERT_TO": "2563993967@vtext.com",
-    "TIMEZONE": "America/Chicago"
+    "TIMEZONE": "America/Chicago",
+    "SOA_URL": "https://shedsofanniston.com"
   }
 }

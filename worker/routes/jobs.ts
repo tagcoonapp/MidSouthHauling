@@ -31,6 +31,7 @@ import { addDays, isIsoDate, localToday } from "../dates";
 import type { AppEnv, SessionUser } from "../env";
 import { toDriverJob, toOfficeJob, type JobRow, type PhotoRow } from "../serialize";
 import { notifyLater } from "../notify";
+import { inventoryOnExpense } from "../inventory";
 import { ctxOf } from "./import";
 
 export const jobRoutes = new Hono<AppEnv>();
@@ -685,6 +686,8 @@ jobRoutes.post("/:id/submit", requirePermission("submitJobs"), async (c) => {
   await logEvent(c.env.DB, job.id, user.id, "submitted", `Submitted as ${JOB_TYPE_LABELS[job.job_type as keyof typeof JOB_TYPE_LABELS]}`);
   // A delivery attempt still needs delivering: its notes move to the new copy when it's approved.
   if (job.job_type !== "delivery_attempt") await closeNotes(c.env.DB, job.id, user.id);
+  // Lot inventory: an INV haul onto Brett's lots adds the building (with these photos); a job with an inventory serial takes it off.
+  c.executionCtx.waitUntil(inventoryOnExpense(c.env, job).catch((e) => console.error("inventory", e)));
   // Read the photos in the background; the driver doesn't wait for it.
   await c.env.DB.prepare("UPDATE jobs SET ai_status = 'reading' WHERE id = ?").bind(job.id).run();
   c.executionCtx.waitUntil(readJobPhotos(c.env, job.id, user.id));

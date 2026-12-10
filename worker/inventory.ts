@@ -1,0 +1,143 @@
+// Lot inventory: buildings come in on INV hauls (with the driver's photos), go out when a job with their serial is
+// expensed, and come off shedsofanniston.com (WordPress) by themselves when that's connected.
+import { sameBuilding, sizeFromSerial, type InventoryItem } from "../shared/inventory";
+import { newId } from "./auth";
+import type { Env } from "./env";
+
+export interface ItemRow {
+  id: string; serial: string; lot: string; details: string; price_cents: number | null; title: string; description: string;
+  status: InventoryItem["status"]; soa_status: InventoryItem["soaStatus"]; soa_url: string; soa_post_id: number | null; soa_error: string;
+  fb_status: InventoryItem["fbStatus"]; fb_at: string | null; delivered_job_id: string | null; delivered_at: string | null; created_at: string;
+  delivered_customer?: string | null;
+}
+
+export function toItem(r: ItemRow, photos: { id: string }[]): InventoryItem {
+  return {
+    id: r.id, serial: r.serial, size: sizeFromSerial(r.serial), lot: r.lot, details: r.details, priceCents: r.price_cents,
+    title: r.title, description: r.description, status: r.status, soaStatus: r.soa_status, soaUrl: r.soa_url, soaError: r.soa_error,
+    fbStatus: r.fb_status, fbAt: r.fb_at, deliveredAt: r.delivered_at, deliveredCustomer: r.delivered_customer ?? null,
+    photos: photos.map((p) => ({ id: p.id, url: `/api/inventory/photos/${p.id}` })), createdAt: r.created_at,
+  };
+}
+
+/** The lot a driver's "taken to" answer means, if it's one of Brett's lots. */
+export function inventoryLotOf(text: string | null | undefined): string | null {
+  const t = (text ?? "").toLowerCase();
+  if (/hollis|heflin/.test(t)) return "hollis";
+  if (/piedmont/.test(t)) return "piedmont";
+  if (/glencoe/.test(t)) return "glencoe";
+  if (/anniston|jeff key|brett key/.test(t)) return "anniston";
+  return null;
+}
+
+async function findBySerial(db: D1Database, serial: string): Promise<ItemRow | null> {
+  if (!serial.trim()) return null;
+  const { results } = await db.prepare("SELECT * FROM inventory WHERE status = 'available' AND serial != ''").all<ItemRow>();
+  return results.find((r) => sameBuilding(r.serial, serial)) ?? null;
+}
+
+interface JobLite { id: string; job_type: string; serial: string; building: string; lot_taken_to: string | null; customer_name: string }
+
+/**
+ * Called when a job is expensed (submitted). An INV haul or a repo onto one of Brett's lots adds the building (with the
+ * driver's photos) to Inventory; any other job with an inventory serial means that building left the lot.
+ */
+export async function inventoryOnExpense(env: Env, job: JobLite): Promise<void> {
+  if (job.job_type === "delivery_attempt" || job.job_type === "attempted_repo") return;
+  const comesIn = job.job_type === "inv_haul" || job.job_type === "repo";
+  const toLot = comesIn ? inventoryLotOf(job.lot_taken_to) : null;
+  if (job.job_type === "repo" && !toLot) return; // a repo taken somewhere else isn't on Brett's lots
+  if (!job.serial.trim() && !toLot) return;
+  const existing = job.serial.trim() ? await findBySerial(env.DB, job.serial) : null;
+  if (toLot) {
+    const repoNote = job.job_type === "repo" ? `Repo from ${job.customer_name || "customer"}` : "";
+    if (existing) {
+      // Moved between Brett's own lots, or a building that went out came back (repo): same building, back on the lot.
+      await env.DB.prepare(
+        `UPDATE inventory SET lot = ?, status = 'available', delivered_job_id = NULL, delivered_at = NULL,
+           details = CASE WHEN ? <> '' AND instr(details, ?) = 0 THEN trim(details || char(10) || ?) ELSE details END,
+           updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`,
+      ).bind(toLot, repoNote, repoNote, repoNote, existing.id).run();
+      return;
+    }
+    const id = newId();
+    const details = [repoNote, job.building ? `Building: ${job.building}` : ""].filter(Boolean).join("\n");
+    await env.DB.prepare("INSERT INTO inventory (id, serial, lot, details) VALUES (?, ?, ?, ?)")
+      .bind(id, job.serial.trim().toUpperCase(), toLot, details).run();
+    // Copy the driver's photos (copies, so deleting the job's photos never touches these).
+    const { results: photos } = await env.DB.prepare("SELECT r2_key, content_type FROM job_photos WHERE job_id = ? ORDER BY created_at").bind(job.id).all<{ r2_key: string; content_type: string }>();
+    let sort = 0;
+    for (const p of photos.slice(0, 20)) {
+      const obj = await env.FILES.get(p.r2_key);
+      if (!obj) continue;
+      const pid = newId();
+      const key = `inventory/${id}/${pid}`;
+      await env.FILES.put(key, obj.body, { httpMetadata: { contentType: p.content_type } });
+      await env.DB.prepare("INSERT INTO inventory_photos (id, item_id, r2_key, content_type, sort) VALUES (?, ?, ?, ?, ?)").bind(pid, id, key, p.content_type, sort++).run();
+    }
+    return;
+  }
+  if (!existing) return;
+  // The building left the lot: take it down everywhere it's listed.
+  const listed = existing.soa_status === "posted";
+  await env.DB.prepare(
+    `UPDATE inventory SET status = 'delivered', delivered_job_id = ?, delivered_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+       soa_status = CASE WHEN soa_status = 'posted' THEN 'remove' ELSE soa_status END, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`,
+  ).bind(job.id, existing.id).run();
+  if (listed) await takeDownSoa(env, existing.id).catch(() => {});
+}
+
+// ---------- WordPress (shedsofanniston.com) ----------
+
+export const wpReady = (env: Env) => !!(env.WP_USER && env.WP_APP_PASSWORD);
+const wpBase = (env: Env) => (env.SOA_URL || "https://shedsofanniston.com").replace(/\/+$/, "");
+const wpAuth = (env: Env) => `Basic ${btoa(`${env.WP_USER}:${(env.WP_APP_PASSWORD ?? "").replace(/\s+/g, "")}`)}`;
+
+export async function wpFetch(env: Env, path: string, init: RequestInit = {}): Promise<Response> {
+  return fetch(`${wpBase(env)}/wp-json${path}`, { ...init, headers: { Authorization: wpAuth(env), "Content-Type": "application/json", ...(init.headers ?? {}) } });
+}
+
+export async function soaPostType(db: D1Database): Promise<string | null> {
+  const r = await db.prepare("SELECT value FROM settings WHERE key = 'soaPostType'").first<{ value: string }>();
+  return r?.value || null;
+}
+
+/** The WordPress post id behind a listing link, found by its slug. */
+async function resolvePostId(env: Env, type: string, url: string): Promise<number | null> {
+  const p = /[?&]p=(\d+)/.exec(url);
+  if (p) return Number(p[1]);
+  const slug = url.replace(/[?#].*$/, "").replace(/\/+$/, "").split("/").pop();
+  if (!slug) return null;
+  const res = await wpFetch(env, `/wp/v2/${type}?slug=${encodeURIComponent(slug)}&status=any&_fields=id`);
+  if (!res.ok) throw new Error(`WordPress said ${res.status} looking up the listing`);
+  const list = (await res.json()) as { id: number }[];
+  return list[0]?.id ?? null;
+}
+
+/** Unpublish a delivered building's listing (set it to Draft, never deleted). Leaves it in "Take down" if it can't. */
+export async function takeDownSoa(env: Env, itemId: string): Promise<string> {
+  const item = await env.DB.prepare("SELECT * FROM inventory WHERE id = ?").bind(itemId).first<ItemRow>();
+  if (!item) return "not found";
+  if (!wpReady(env)) return "WordPress isn't connected";
+  const type = await soaPostType(env.DB);
+  const fail = async (msg: string) => { await env.DB.prepare("UPDATE inventory SET soa_error = ? WHERE id = ?").bind(msg.slice(0, 300), itemId).run(); return msg; };
+  if (!type) return fail("Pick which WordPress listing type holds your buildings (Inventory → WordPress).");
+  try {
+    const id = item.soa_post_id ?? (item.soa_url ? await resolvePostId(env, type, item.soa_url) : null);
+    if (!id) return fail("Couldn't find this listing on Sheds of Anniston. Paste its link, or take it down by hand.");
+    // Deleted = moved to WordPress's Trash (it can still be restored from there for 30 days).
+    const res = await wpFetch(env, `/wp/v2/${type}/${id}`, { method: "DELETE" });
+    if (!res.ok) return fail(`WordPress said ${res.status}: ${(await res.text()).slice(0, 160)}`);
+    await env.DB.prepare("UPDATE inventory SET soa_status = 'removed', soa_post_id = ?, soa_error = '', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?").bind(id, itemId).run();
+    return "removed";
+  } catch (e) {
+    return fail(e instanceof Error ? e.message : String(e));
+  }
+}
+
+/** Morning safety net: retry any delivered building still waiting to come down. */
+export async function retryTakeDowns(env: Env): Promise<void> {
+  if (!wpReady(env)) return;
+  const { results } = await env.DB.prepare("SELECT id FROM inventory WHERE soa_status = 'remove'").all<{ id: string }>();
+  for (const r of results) await takeDownSoa(env, r.id).catch(() => {});
+}

@@ -35,6 +35,7 @@ export function DriverShell({ me, children }: { me: Me; children: React.ReactNod
         <NavLink to="/week">This week</NavLink>
         <NavLink to="/log">My log</NavLink>
         <NavLink to="/fuel">Fuel</NavLink>
+        {me.inventory && <NavLink to="/inventory">Inventory</NavLink>}
       </nav>
       {children}
     </div>

@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { permissionsFor, type Me } from "../../shared/domain";
+import { inventoryAccess, permissionsFor, type Me } from "../../shared/domain";
 import { endSession, endAllSessionsFor, hashPassword, newId, requireUser, startSession, verifyPassword } from "../auth";
 import type { AppEnv } from "../env";
 
@@ -69,8 +69,8 @@ authRoutes.post("/logout", async (c) => {
 
 authRoutes.get("/me", requireUser, (c) => {
   const u = c.get("user");
-  const { confirms_collections, ...rest } = u;
-  const me: Me = { ...rest, permissions: permissionsFor(u.role), confirmsCollections: !!confirms_collections };
+  const { confirms_collections, sees_inventory, ...rest } = u;
+  const me: Me = { ...rest, permissions: permissionsFor(u.role), confirmsCollections: !!confirms_collections, inventory: inventoryAccess(u) };
   return c.json(me);
 });
 

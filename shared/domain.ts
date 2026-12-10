@@ -204,7 +204,12 @@ export interface Me {
   permissions: Permissions;
   /** Confirms drivers' cash collections (set on the Team page). */
   confirmsCollections: boolean;
+  /** Inventory tab: the scheduler edits; people switched on in Team can look (e.g. to grab a serial). */
+  inventory: "edit" | "view" | null;
 }
+
+export const inventoryAccess = (u: { role: Role; sees_inventory?: number | null }): "edit" | "view" | null =>
+  u.role === "scheduler" || u.sees_inventory === 2 ? "edit" : u.sees_inventory === 1 ? "view" : null;
 
 export interface TeamMember {
   id: string;
@@ -222,6 +227,8 @@ export interface TeamMember {
   homeLng?: number | null;
   /** Office: confirms drivers' cash collections. */
   confirmsCollections?: boolean;
+  /** Inventory tab: 0 none, 1 look only, 2 add & edit (the scheduler always edits). */
+  seesInventory?: number;
 }
 
 export interface Photo {

@@ -18,6 +18,10 @@ export interface Env {
   TWILIO_AUTH_TOKEN?: string;
   /** The Twilio number texts come from, like +12565550123. */
   TWILIO_FROM?: string;
+  /** shedsofanniston.com (WordPress). WP_USER + WP_APP_PASSWORD (an Application Password) are secrets set on the worker. */
+  SOA_URL?: string;
+  WP_USER?: string;
+  WP_APP_PASSWORD?: string;
 }
 
 export interface SessionUser {
@@ -27,6 +31,7 @@ export interface SessionUser {
   role: Role;
   color: string;
   confirms_collections?: number;
+  sees_inventory?: number;
 }
 
 export type AppEnv = { Bindings: Env; Variables: { user: SessionUser } };

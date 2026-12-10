@@ -16,6 +16,7 @@ interface UserRow {
   active: number;
   pay_haul_pct: number | null;
   confirms_collections?: number;
+  sees_inventory?: number;
   pay_repo_pct: number | null;
   home_address: string;
   home_lat: number | null;
@@ -31,6 +32,7 @@ const toMember = (r: UserRow): TeamMember => ({
   active: !!r.active,
   payHaulPct: r.pay_haul_pct,
   confirmsCollections: !!r.confirms_collections,
+  seesInventory: r.sees_inventory ?? 0,
   payRepoPct: r.pay_repo_pct,
   homeAddress: r.home_address ?? "",
   homeLat: r.home_lat,
@@ -42,7 +44,7 @@ const isColor = (v: unknown): v is string => typeof v === "string" && /^#[0-9a-f
 /** Office roles need the driver list to schedule; only the scheduler sees usernames of everyone. */
 teamRoutes.get("/", requirePermission("editSchedule"), async (c) => {
   const { results } = await c.env.DB.prepare(
-    "SELECT id, name, username, role, color, active, pay_haul_pct, pay_repo_pct, home_address, home_lat, home_lng, confirms_collections FROM users ORDER BY active DESC, role, name",
+    "SELECT id, name, username, role, color, active, pay_haul_pct, pay_repo_pct, home_address, home_lat, home_lng, confirms_collections, sees_inventory FROM users ORDER BY active DESC, role, name",
   ).all<UserRow>();
   return c.json(results.map(toMember));
 });
@@ -73,7 +75,7 @@ teamRoutes.post("/", requirePermission("manageTeam"), async (c) => {
     if (String(e).includes("UNIQUE")) return c.json({ error: "That username is taken." }, 409);
     throw e;
   }
-  const row = await c.env.DB.prepare("SELECT id, name, username, role, color, active, pay_haul_pct, pay_repo_pct, home_address, home_lat, home_lng, confirms_collections FROM users WHERE id = ?").bind(id).first<UserRow>();
+  const row = await c.env.DB.prepare("SELECT id, name, username, role, color, active, pay_haul_pct, pay_repo_pct, home_address, home_lat, home_lng, confirms_collections, sees_inventory FROM users WHERE id = ?").bind(id).first<UserRow>();
   return c.json(toMember(row!), 201);
 });
 
@@ -95,6 +97,7 @@ teamRoutes.patch("/:id", requirePermission("manageTeam"), async (c) => {
     sets.push("active = ?"); vals.push(body.active ? 1 : 0);
   }
   if (typeof body.confirmsCollections === "boolean") { sets.push("confirms_collections = ?"); vals.push(body.confirmsCollections ? 1 : 0); }
+  if ([0, 1, 2].includes(body.seesInventory)) { sets.push("sees_inventory = ?"); vals.push(body.seesInventory); }
   for (const [k, col] of [["payHaulPct", "pay_haul_pct"], ["payRepoPct", "pay_repo_pct"]] as const) {
     if (body[k] === undefined) continue;
     const v = body[k] === null || body[k] === "" ? null : Number(body[k]);
@@ -118,6 +121,6 @@ teamRoutes.patch("/:id", requirePermission("manageTeam"), async (c) => {
   const res = await c.env.DB.prepare(`UPDATE users SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, id).run();
   if (!res.meta.changes) return c.json({ error: "Not found." }, 404);
   if (resetPassword || body.active === false) await endAllSessionsFor(c.env.DB, id);
-  const row = await c.env.DB.prepare("SELECT id, name, username, role, color, active, pay_haul_pct, pay_repo_pct, home_address, home_lat, home_lng, confirms_collections FROM users WHERE id = ?").bind(id).first<UserRow>();
+  const row = await c.env.DB.prepare("SELECT id, name, username, role, color, active, pay_haul_pct, pay_repo_pct, home_address, home_lat, home_lng, confirms_collections, sees_inventory FROM users WHERE id = ?").bind(id).first<UserRow>();
   return c.json(toMember(row!));
 });

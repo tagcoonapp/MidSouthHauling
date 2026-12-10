@@ -1,0 +1,133 @@
+// Brett's lot inventory: buildings for sale on shedsofanniston.com (WordPress) and Facebook Marketplace.
+import { parseSerial, sizeLabel } from "./pricing";
+
+export const INVENTORY_LOTS = [
+  { key: "hollis", name: "Hollis Crossroads" },
+  { key: "piedmont", name: "Piedmont" },
+  { key: "glencoe", name: "Glencoe" },
+  { key: "anniston", name: "Anniston" },
+] as const;
+export type InventoryLot = (typeof INVENTORY_LOTS)[number]["key"];
+export const lotName = (k: string) => INVENTORY_LOTS.find((l) => l.key === k)?.name ?? k;
+export const isInventoryLot = (k: unknown): k is InventoryLot => INVENTORY_LOTS.some((l) => l.key === k);
+
+export type SoaStatus = "none" | "posted" | "remove" | "removed";
+export type FbStatus = "none" | "draft" | "posted";
+
+export interface InventoryItem {
+  id: string;
+  serial: string;
+  /** "LBC 12x24" from the serial, when it can be read. */
+  size: string;
+  lot: string;
+  details: string;
+  priceCents: number | null;
+  title: string;
+  description: string;
+  status: "available" | "delivered" | "archived";
+  soaStatus: SoaStatus;
+  soaUrl: string;
+  soaError: string;
+  fbStatus: FbStatus;
+  /** When the FB draft was made or Brett posted it. */
+  fbAt: string | null;
+  deliveredAt: string | null;
+  deliveredCustomer: string | null;
+  photos: { id: string; url: string }[];
+  createdAt: string;
+}
+
+export const sizeFromSerial = (serial: string) => { const p = parseSerial(serial); return p ? sizeLabel(p) : ""; };
+
+/** Uppercase letters and digits only. */
+export const serialKey = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, "");
+/** The building's own number + size ("305353-1016"), which stays the same if the prefix is typed differently (U vs M…). */
+export function serialCore(s: string): string {
+  const m = s.toUpperCase().replace(/\s+/g, "").match(/^[A-Z]+-(\d+[A-Z]?)-(\d{3,4})\b/);
+  return m ? `${m[1]}-${m[2]}` : "";
+}
+export function sameBuilding(a: string, b: string): boolean {
+  if (!a.trim() || !b.trim()) return false;
+  if (serialKey(a) === serialKey(b)) return true;
+  const ca = serialCore(a);
+  return !!ca && ca === serialCore(b);
+}
+
+const LOTS_TEXT = INVENTORY_LOTS.map((l) => `${l.key} (${l.name})`).join(", ");
+
+/** Claude in Chrome: copy what's already on shedsofanniston.com into the Inventory tab. */
+export function soaImportPrompt(siteUrl: string): string {
+  return `Please copy my current building listings from shedsofanniston.com into the Inventory tab of my hauling site.
+
+1. Open https://shedsofanniston.com and go through EVERY building listing on the site (every page). Only read; don't change anything there.
+2. For each building, collect:
+   - title (the listing's title, exactly as written)
+   - description (the full listing text)
+   - price (in dollars, a number; leave out if there is none)
+   - serial (the building's serial / inventory number, like ULB-305353-1016-092126, if the listing shows one; otherwise leave blank)
+   - lot: which lot it sits on, one of: ${LOTS_TEXT}. Leave blank if the listing doesn't say.
+   - url (the listing's own web address)
+   - photoUrls: the web address of every photo in that listing, in order (full-size image links, not thumbnails if you can tell)
+3. Open ${siteUrl}/inventory (I'm signed in), click "📥 Copy in from Sheds of Anniston", paste everything as a JSON list, for example:
+   [{"title":"12x24 Lofted Barn","description":"…","price":8995,"serial":"ULB-305353-1224-092126","lot":"hollis","url":"https://shedsofanniston.com/…","photoUrls":["https://shedsofanniston.com/wp-content/uploads/…jpg"]}]
+   and click "Add to inventory". Listings already there (same link or serial) are skipped, so it's safe to run again.
+4. Tell me how many were added, and list any listing without a serial number so I can fill those in.`;
+}
+
+/** Claude in Chrome: post new buildings to shedsofanniston.com and make Facebook Marketplace drafts. */
+/** A Facebook listing Brett posted this many days ago gets redone and put back in drafts for him to repost. */
+export const RELIST_DAYS = 7;
+export const needsPost = (i: InventoryItem) => i.status === "available" && (i.soaStatus === "none" || i.fbStatus === "none");
+export const needsRemove = (i: InventoryItem) => i.soaStatus === "remove" || (i.status !== "available" && i.fbStatus !== "none");
+export const needsRelist = (i: InventoryItem, now = Date.now()) =>
+  i.status === "available" && i.fbStatus === "posted" && !!i.fbAt && now - Date.parse(i.fbAt) > RELIST_DAYS * 86_400_000;
+export const needsUpdate = (i: InventoryItem) => needsPost(i) || needsRemove(i) || needsRelist(i);
+
+/** Claude in Chrome: the one "update" run — post new buildings, delete delivered ones, redo old Facebook listings. */
+export function updatePrompt(siteUrl: string): string {
+  return `Please update my building listings on shedsofanniston.com (WordPress) and Facebook Marketplace.
+
+RULE: on Facebook, ONLY ever save listings as DRAFTS. Never click Publish/Post on Facebook. I post them myself.
+
+1. Open ${siteUrl}/inventory?view=update (I'm signed in). It shows three groups. Open each building to see its title,
+   description, price, serial, lot and photos. Use its "Download photos" button to get the photos.
+
+2. NEW: buildings marked "Needs SOA" and/or "Needs FB draft".
+   - Needs SOA: in the shedsofanniston.com WordPress admin, add a new listing the same way as my other building listings.
+     Use the title, description and price exactly as given, add the photos in the order shown, put the serial number in the
+     listing (where my other listings keep it, or at the end of the description as "Serial: …"), and pick the same filter tags
+     my other listings use: the building's lot, its style/type, its size, and new or used. Publish it.
+     Back on my Inventory page, paste the new listing's web address into the building's "Sheds of Anniston link" box,
+     then click "✓ On Sheds of Anniston".
+   - Needs FB draft: on Facebook Marketplace, create a listing (Item for sale) with the same title, price and description,
+     add the photos, set the location to the lot's town, and SAVE AS DRAFT. Then click "✓ FB draft saved" on my Inventory page.
+
+3. DELIVERED: buildings marked "Delete from SOA" and/or "Delete from FB". These were delivered and are off my lots.
+   - Search shedsofanniston.com's WordPress admin for each one (use its link, serial or title) and move that listing to Trash.
+   - Search my Facebook Marketplace listings (active AND drafts) for each one (title, price, photos) and delete it.
+   - Then click "✓ Deleted everywhere" for that building.
+   - Also look through my Sheds of Anniston and Facebook listings for any building that is NOT in the "On the lots" list on my
+     Inventory page (match by serial, then title and photos). Don't delete those; list them for me at the end so I can check.
+
+4. OLD FACEBOOK LISTINGS: buildings marked "Redo FB listing" (I posted them over ${RELIST_DAYS} days ago).
+   - On my Inventory page click "✨ Write listing with Claude" to get a fresh title and description, and wait for it.
+   - On Facebook, delete the old listing, then create a new one with the new title, description, price and photos
+     (try a different first photo if there are several) and SAVE AS DRAFT. Do not publish.
+   - Click "✓ FB draft saved" for that building.
+
+5. Don't change anything else. When you're done, tell me what you posted, deleted and redid, and anything you couldn't do.`;
+}
+
+/** Claude in Chrome: collect the shedsofanniston.com filter links (one per lot, style, etc.) Brett sends customers. */
+export function soaLinksPrompt(siteUrl: string): string {
+  return `Go to https://shedsofanniston.com and open the page that lists the buildings for sale.
+The site can filter the buildings by lot, by building style/type, and by other tags.
+
+1. For each lot (Hollis Crossroads, Piedmont, Glencoe, Anniston / Jeff Key Motors), select only that lot's filter and copy the page link from the address bar.
+   If picking a filter doesn't change the address bar, look for a shareable link instead (a "Share" or "Copy link" button, or the filter's own link).
+   Check that the copied link opens the site with that filter already selected. If no link does that, tell me instead of guessing.
+2. Do the same for each building style/type filter (Lofted Barn, Utility, Garage, Cabin, etc.) and any other useful tags.
+3. Open ${siteUrl}/inventory and click "Edit links" under "Sheds of Anniston links".
+   Add one row per link: a short label (like "Glencoe lot" or "Lofted barns") and the link. Keep any links already there. Click Save.
+4. Tell me which links you added and any filters you couldn't get a link for.`;
+}
