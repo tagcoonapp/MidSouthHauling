@@ -333,7 +333,7 @@ function ItemDetail({ item: i, edit, wpReady }: { item: InventoryItem; edit: boo
         {field("soaUrl", "Sheds of Anniston link", { placeholder: "https://shedsofanniston.com/…" })}
       </div>
       <div className="form mt">
-        {field("details", "Details for the listing (color, roof, options…)", { area: true, rows: 2 })}
+        {field("details", "Notes (color, roof, options, damage… used for the listing)", { area: true, rows: 2 })}
         <div className="row"><b>Listing</b>{edit && <button className="btn small" disabled={write.isPending} onClick={() => write.mutate()}>{write.isPending ? "Claude is writing…" : "✨ Write listing with Claude"}</button>}</div>
         {field("title", "Title")}
         {field("description", "Description", { area: true, rows: 8 })}
@@ -363,14 +363,14 @@ function ItemDetail({ item: i, edit, wpReady }: { item: InventoryItem; edit: boo
   );
 }
 
-interface NewBuilding { condition: "new" | "used"; files: File[] }
+interface NewBuilding { condition: "new" | "used"; files: File[]; notes: string }
 interface Added { id: string; serial: string; confident: boolean; note: string; pictures: number }
 
 /** Pick the lot, then each building's pictures (one building at a time), then upload them all at once. */
 function AddBuilding({ onClose }: { onClose: () => void }) {
   const qc = useQueryClient();
   const [lot, setLot] = useState(() => { try { return localStorage.getItem("inv-last-lot") ?? ""; } catch { return ""; } });
-  const [list, setList] = useState<NewBuilding[]>([{ condition: "new", files: [] }]);
+  const [list, setList] = useState<NewBuilding[]>([{ condition: "new", files: [], notes: "" }]);
   const [step, setStep] = useState("");
   const [results, setResults] = useState<Added[] | null>(null);
   const [serials, setSerials] = useState<string[]>([]);
@@ -384,7 +384,7 @@ function AddBuilding({ onClose }: { onClose: () => void }) {
       for (const [k, b] of ready.entries()) {
         const tag = ready.length > 1 ? `Building ${k + 1} of ${ready.length}: ` : "";
         setStep(`${tag}saving…`);
-        const item = await api.post<InventoryItem>("/inventory", { lot, condition: b.condition });
+        const item = await api.post<InventoryItem>("/inventory", { lot, condition: b.condition, details: b.notes });
         for (let n = 0; n < b.files.length; n++) {
           setStep(`${tag}uploading picture ${n + 1} of ${b.files.length}…`);
           await uploadPhotos(item.id, [b.files[n]!]);
@@ -456,9 +456,11 @@ function AddBuilding({ onClose }: { onClose: () => void }) {
               {b.files.length ? `✓ ${b.files.length} picture${b.files.length === 1 ? "" : "s"} (tap to change)` : "📷 Pick this building's pictures"}
               <input type="file" accept="image/*" multiple hidden onChange={(e) => setOne(n, { files: Array.from(e.target.files ?? []) })} />
             </label>
+            <textarea rows={2} value={b.notes} onChange={(e) => setOne(n, { notes: e.target.value })}
+              placeholder="Notes (optional): color, roof, options, damage, anything for the listing…" />
           </div>
         ))}
-        {!add.isPending && <button type="button" className="btn" onClick={() => setList([...list, { condition: list[list.length - 1]?.condition ?? "new", files: [] }])}>+ Next building</button>}
+        {!add.isPending && <button type="button" className="btn" onClick={() => setList([...list, { condition: list[list.length - 1]?.condition ?? "new", files: [], notes: "" }])}>+ Next building</button>}
         <div className="small muted">Include one close-up of each building's serial tag. Claude reads the serial from it and keeps that picture private.</div>
         <button className="btn pri" disabled={add.isPending || !lot || !ready.length}>
           {add.isPending ? step || "Working…" : `Upload ${ready.length} building${ready.length === 1 ? "" : "s"}`}
