@@ -399,12 +399,21 @@ function AddBuilding({ onClose }: { onClose: () => void }) {
     onSuccess: (r) => { setResults(r); setSerials(r.map((x) => x.serial)); setStep(""); },
     onError: () => { setStep(""); refresh(); },
   });
+  const [writing, setWriting] = useState("");
   const save = useMutation({
     mutationFn: async () => {
-      for (const [n, r] of (results ?? []).entries()) {
+      const list = results ?? [];
+      for (const [n, r] of list.entries()) {
         const s = (serials[n] ?? "").trim().toUpperCase();
         if (s && s !== r.serial) await api.patch(`/inventory/${r.id}`, { serial: s });
       }
+      // Claude looks at each building's pictures and writes its listing (after the serials, so size and price are right).
+      for (const [n, r] of list.entries()) {
+        setWriting(`Claude is writing listing ${n + 1} of ${list.length}…`);
+        await api.post(`/inventory/${r.id}/write`).catch(() => undefined);
+        refresh();
+      }
+      setWriting("");
     },
     onSuccess: () => { refresh(); onClose(); },
   });
@@ -426,7 +435,8 @@ function AddBuilding({ onClose }: { onClose: () => void }) {
                 autoCapitalize="characters" autoCorrect="off" spellCheck={false} placeholder="serial (or add it later)" />
             </label>
           ))}
-          <button className="btn pri" disabled={save.isPending} onClick={() => save.mutate()}>{save.isPending ? "Saving…" : "Done"}</button>
+          <button className="btn pri" disabled={save.isPending} onClick={() => save.mutate()}>{save.isPending ? writing || "Saving…" : "Done: write the listings"}</button>
+          {save.isPending && <div className="small muted">Keep this screen open until the listings are written.</div>}
           <ErrorText error={save.error} />
         </div>
       </Modal>

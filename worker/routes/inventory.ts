@@ -185,7 +185,13 @@ Include: new or used, the size and style, what's notable in the photos (doors, w
 and the pricing exactly as given: the cash price, the rent-to-own down payment and the monthly payment (only the numbers given; don't
 work out any others). The Facebook price box will show the down payment, so make it clear early in the description that the price shown
 is the down payment and give the cash price too. End with a line inviting them to message or call (256) 399-3562.
-Keep the description under 1,200 characters. No emojis in the title.`;
+Keep the description under 1,200 characters. No emojis in the title.
+
+Look at every photo to describe the building itself as it came from Premier: style, size, color, trim, roof, doors, windows, loft,
+porch. For USED buildings, ignore anything a previous owner added or changed: interior finish work (insulation, drywall, paneling,
+paint inside, flooring), wiring, lights, outlets, AC units, plumbing, shelving, workbenches, furniture, stuff stored inside, and
+any damage or wear. Don't mention any of it, even if it's in the photos. Only Brett's notes may add something beyond the building
+itself; if his notes mention a feature, you may include it.`;
 
 function toBase64(buf: ArrayBuffer): string {
   let s = "";
