@@ -106,6 +106,14 @@ export interface ExpenseInput {
   escortCents?: number | null;
   /** Attempted repo: customer paid the full balance to keep the building. */
   keptPaidInFull?: boolean | null;
+  /** Repo only: the day the building was repossessed (YYYY-MM-DD), printed in the memo for NetSuite. */
+  repoDate?: string | null;
+}
+
+/** "REPO'D 12/10/2026" from "2026-12-10", or "" when there's no date. */
+export function repoDateNote(date: string | null | undefined): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(date ?? "");
+  return m ? `REPO'D ${m[2]}/${m[3]}/${m[1]}` : "";
 }
 
 export interface ExpenseLine {
@@ -207,7 +215,8 @@ export function draftExpenses(input: ExpenseInput, prices: PriceRow[], repoRates
         break;
       }
       const tier = rate.upToMiles === null ? "top tier" : `up to ${rate.upToMiles} mi`;
-      const where = `${input.miles} mi${input.lotTakenTo.trim() ? ` · to ${input.lotTakenTo.trim()}` : ""}`;
+      const repoNote = repoDateNote(input.repoDate);
+      const where = `${input.miles} mi${input.lotTakenTo.trim() ? ` · to ${input.lotTakenTo.trim()}` : ""}${repoNote ? ` · ${repoNote}` : ""}`;
       if (rate.pct !== null) {
         if (listPriceCents === null) { problems.push(`${sizeLabel(serialInfo)} isn't on the price sheet, so the ${rate.pct}% can't be worked out.`); break; }
         const escort = input.escortCents ?? null;
@@ -228,7 +237,7 @@ export function draftExpenses(input: ExpenseInput, prices: PriceRow[], repoRates
         });
       }
       if (settings.fuelChargeOn) {
-        lines.push({ kind: "fuel", description: `${name} Fuel`, amountCents: settings.fuelChargeCents, basis: "Repo fuel charge (separate expense)" });
+        lines.push({ kind: "fuel", description: [`${name} Fuel`, repoNote].filter(Boolean).join(" · "), amountCents: settings.fuelChargeCents, basis: "Repo fuel charge (separate expense)" });
       }
       break;
     }

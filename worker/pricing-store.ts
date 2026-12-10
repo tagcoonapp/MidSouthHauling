@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, draftExpenses, namesMatch, type PriceRow, type PricingSettings, type RepoRate } from "../shared/pricing";
+import { DEFAULT_SETTINGS, draftExpenses, namesMatch, repoDateNote, type PriceRow, type PricingSettings, type RepoRate } from "../shared/pricing";
 import { amountToCollect, baseCustomerName, type JobType } from "../shared/domain";
 import { photoReadOf, type JobRow } from "./serialize";
 import { checkPhotoRead, pricingSerial } from "../shared/photo-read";
@@ -33,6 +33,15 @@ export async function loadPricing(db: D1Database): Promise<PricingData> {
   };
 }
 
+/** The day a repo was done: the day the driver turned it in (Central time), else its scheduled day. */
+function repoDay(job: JobRow): string | null {
+  if (job.submitted_at) {
+    const d = new Date(job.submitted_at);
+    if (!isNaN(d.getTime())) return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago" }).format(d);
+  }
+  return job.scheduled_date ?? null;
+}
+
 /** The expense draft for a job, with the scheduler's amount override applied to the main line. */
 export function draftForJob(job: JobRow, pricing: PricingData) {
   const read = photoReadOf(job).result;
@@ -49,6 +58,7 @@ export function draftForJob(job: JobRow, pricing: PricingData) {
       lotTakenTo: job.lot_taken_to,
       escortCents: job.escort_cents,
       keptPaidInFull: job.kept_paid_in_full === null ? null : !!job.kept_paid_in_full,
+      repoDate: repoDay(job),
     },
     pricing.prices,
     pricing.repoRates,
@@ -60,7 +70,7 @@ export function draftForJob(job: JobRow, pricing: PricingData) {
       main.basis = `Set by scheduler (calculated: ${(main.amountCents / 100).toFixed(2)})`;
       main.amountCents = job.amount_override_cents;
     } else {
-      draft.lines.unshift({ kind: "main", description: customer.toUpperCase(), amountCents: job.amount_override_cents, basis: "Set by scheduler" });
+      draft.lines.unshift({ kind: "main", description: [customer.toUpperCase(), job.job_type === "repo" ? repoDateNote(repoDay(job)) : ""].filter(Boolean).join(" · "), amountCents: job.amount_override_cents, basis: "Set by scheduler" });
       draft.problems = draft.problems.filter((p) => !/price sheet|repo rate|Pricing page|Can't read style/.test(p));
     }
   }

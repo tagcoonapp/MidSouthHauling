@@ -52,6 +52,12 @@ describe("expense rules", () => {
     expect([0, 50, 51, 100, 101, 150].map(tenWide)).toEqual([30000, 30000, 35000, 35000, 42500, 42500]);
     expect(draft({ jobType: "repo", miles: 120, lotTakenTo: "x" }).lines[0]!.amountCents).toBe(52500); // 12' wide, 101–150
   });
+  it("repo memo carries the repo date, other jobs don't", () => {
+    const d = draft({ jobType: "repo", miles: 80, lotTakenTo: "Hartselle", repoDate: "2026-12-09" });
+    expect(d.lines[0]!.description).toContain("REPO'D 12/09/2026");
+    expect(d.lines[1]!.description).toBe("DERRICK OWENS Fuel · REPO'D 12/09/2026");
+    expect(draft({ jobType: "new", repoDate: "2026-12-09" }).lines[0]!.description).not.toContain("REPO'D");
+  });
   it("repo over 150 miles asks for a custom amount", () => {
     const d = draft({ jobType: "repo", miles: 200, lotTakenTo: "x" });
     expect(d.lines.filter((l) => l.kind === "main")).toEqual([]);
