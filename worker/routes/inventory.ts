@@ -3,7 +3,9 @@ import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { inventoryAccess } from "../../shared/domain";
-import { isInventoryLot, lotName, sameBuilding, sizeFromSerial } from "../../shared/inventory";
+import { isInventoryLot, lotName, sameBuilding } from "../../shared/inventory";
+import { retailPriceCents, salesSize } from "../../shared/retailPrices";
+import { salesPrices } from "../../shared/sales";
 import { newId } from "../auth";
 import type { AppEnv } from "../env";
 import { soaPostType, takeDownSoa, toItem, wpFetch, wpReady, type ItemRow } from "../inventory";
@@ -57,8 +59,8 @@ inventoryRoutes.post("/", canEdit, async (c) => {
     if (dupe) return c.json({ error: "That serial is already in inventory.", id: dupe.id }, 409);
   }
   const id = newId();
-  await c.env.DB.prepare("INSERT INTO inventory (id, serial, lot, details, price_cents) VALUES (?, ?, ?, ?, ?)")
-    .bind(id, serial, lot, str(b.details, 2000) ?? "", price(b.price) ?? null).run();
+  await c.env.DB.prepare("INSERT INTO inventory (id, serial, lot, details, price_cents, condition) VALUES (?, ?, ?, ?, ?, ?)")
+    .bind(id, serial, lot, str(b.details, 2000) ?? "", price(b.price) ?? (b.condition === "used" ? null : retailPriceCents(serial)), b.condition === "used" ? "used" : "new").run();
   return c.json(await one(c.env.DB, id), 201);
 });
 
@@ -74,6 +76,7 @@ inventoryRoutes.patch("/:id", canEdit, async (c) => {
   }
   const p = price(b.price); if (p !== undefined) set("price_cents", p);
   if (["none", "posted", "remove", "removed"].includes(b.soaStatus)) { set("soa_status", b.soaStatus); set("soa_error", ""); }
+  if (b.condition === "new" || b.condition === "used") set("condition", b.condition);
   if (["none", "draft", "posted"].includes(b.fbStatus)) { set("fb_status", b.fbStatus); sets.push("fb_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"); }
   if (["available", "delivered", "archived"].includes(b.status)) {
     set("status", b.status);
@@ -165,8 +168,11 @@ const ListingSchema = z.object({
 const LISTING_SYSTEM = `You write listings for portable buildings (Premier Portable Buildings) sold from Brett's lots in northeast Alabama,
 posted on shedsofanniston.com and Facebook Marketplace. Write like a friendly local dealer: plain, upbeat, no hype words in all caps.
 Use only what the details and photos show. Never invent features, dimensions, prices, warranties or financing terms that aren't given.
-Include: the size and style, what's notable in the photos (doors, windows, loft, porch, color, roof), the lot it's on, the price if given,
-and end with a line inviting them to message or call (256) 399-3562. Keep the description under 1,200 characters. No emojis in the title.`;
+Include: new or used, the size and style, what's notable in the photos (doors, windows, loft, porch, color, roof), the lot it's on,
+and the pricing exactly as given: the cash price, the rent-to-own down payment and the monthly payment (only the numbers given; don't
+work out any others). The Facebook price box will show the down payment, so make it clear early in the description that the price shown
+is the down payment and give the cash price too. End with a line inviting them to message or call (256) 399-3562.
+Keep the description under 1,200 characters. No emojis in the title.`;
 
 function toBase64(buf: ArrayBuffer): string {
   let s = "";
@@ -187,11 +193,16 @@ inventoryRoutes.post("/:id/write", canEdit, async (c) => {
     if (!obj) continue;
     content.push({ type: "image", source: { type: "base64", media_type: p.content_type as "image/jpeg", data: toBase64(await obj.arrayBuffer()) } });
   }
+  const sp = salesPrices(row.serial, row.price_cents, row.condition === "used" ? "used" : "new");
+  const dollars = (c: number) => `$${(c / 100).toLocaleString("en-US", { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
   const facts = [
     row.serial && `Serial: ${row.serial}`,
-    sizeFromSerial(row.serial) && `Size/style code from the serial: ${sizeFromSerial(row.serial)} (style codes: LBC lofted barn cabin, LB lofted barn, G garage, LG lofted garage, U utility, SU side utility, CC cottage cabin, GS/CS garden/side shed)`,
+    salesSize(row.serial) && `Style and size (from the serial): ${salesSize(row.serial)}`,
     row.lot && `Lot: ${lotName(row.lot)}, AL`,
-    row.price_cents !== null && `Price: $${(row.price_cents / 100).toLocaleString("en-US")}`,
+    `Condition: ${row.condition === "used" ? "used" : "new"}`,
+    row.price_cents !== null && `Cash price: ${dollars(row.price_cents)}`,
+    sp.downCents !== null && `Rent-to-own down payment: ${dollars(sp.downCents)}`,
+    sp.monthlyCents !== null && `Rent-to-own monthly payment: ${dollars(sp.monthlyCents)}/month`,
     row.details && `Brett's notes: ${row.details}`,
   ].filter(Boolean).join("\n");
   content.push({ type: "text", text: `${facts || "No details given."}\n\nWrite the listing title and description.` });
@@ -232,8 +243,9 @@ inventoryRoutes.post("/import", canEdit, async (c) => {
     const url = str(o.url, 500) ?? "";
     if ((serial && have.some((h) => sameBuilding(h.serial, serial))) || (url && have.some((h) => h.soa_url && h.soa_url === url))) { skipped++; continue; }
     const id = newId();
-    await c.env.DB.prepare("INSERT INTO inventory (id, serial, lot, title, description, price_cents, soa_status, soa_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-      .bind(id, serial, isInventoryLot(o.lot) ? o.lot : "", str(o.title, 200) ?? "", str(o.description, 8000) ?? "", price(o.price) ?? null, url ? "posted" : "none", url).run();
+    await c.env.DB.prepare("INSERT INTO inventory (id, serial, lot, title, description, price_cents, soa_status, soa_url, condition) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(id, serial, isInventoryLot(o.lot) ? o.lot : "", str(o.title, 200) ?? "", str(o.description, 8000) ?? "", price(o.price) ?? null, url ? "posted" : "none", url,
+        String(o.condition ?? "").toLowerCase() === "used" ? "used" : "new").run();
     have.push({ serial, soa_url: url });
     added++;
     const urls = Array.isArray(o.photoUrls) ? o.photoUrls.filter((u): u is string => typeof u === "string" && /^https:\/\//.test(u)).slice(0, 20) : [];
@@ -313,4 +325,17 @@ inventoryRoutes.put("/soa-links", canEdit, async (c) => {
   for (const l of links) if (l.url && !/^https?:\/\//i.test(l.url)) return c.json({ error: `“${l.label || l.url}” needs a full link starting with https://` }, 400);
   await c.env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('soaLinks', ?)").bind(JSON.stringify(links)).run();
   return c.json({ links });
+});
+
+// Fill in the retail sheet cash price on new buildings that don't have a price yet.
+inventoryRoutes.post("/fill-sheet-prices", canEdit, async (c) => {
+  const { results } = await c.env.DB.prepare("SELECT id, serial FROM inventory WHERE status = 'available' AND condition = 'new' AND price_cents IS NULL").all<{ id: string; serial: string }>();
+  let filled = 0;
+  for (const r of results) {
+    const cents = retailPriceCents(r.serial);
+    if (cents === null) continue;
+    await c.env.DB.prepare("UPDATE inventory SET price_cents = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?").bind(cents, r.id).run();
+    filled++;
+  }
+  return c.json({ filled, left: results.length - filled });
 });

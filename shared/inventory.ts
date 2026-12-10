@@ -21,7 +21,15 @@ export interface InventoryItem {
   size: string;
   lot: string;
   details: string;
+  /** Cash price from the sales price sheet (what goes on Sheds of Anniston). Not the hauling price. */
   priceCents: number | null;
+  condition: "new" | "used";
+  /** Retail sheet cash price for this style/size when new (null if not on the sheet). */
+  sheetCents: number | null;
+  /** Facebook price: the down payment for the building's width. */
+  downCents: number | null;
+  /** Rent-to-own monthly: (cash + $300 new / $150 used) / 27. */
+  monthlyCents: number | null;
   title: string;
   description: string;
   status: "available" | "delivered" | "archived";
@@ -66,10 +74,12 @@ export function soaImportPrompt(siteUrl: string): string {
    - price (in dollars, a number; leave out if there is none)
    - serial (the building's serial / inventory number, like ULB-305353-1016-092126, if the listing shows one; otherwise leave blank)
    - lot: which lot it sits on, one of: ${LOTS_TEXT}. Leave blank if the listing doesn't say.
+   - price: the CASH price (not the monthly or down payment)
+   - condition: "new" or "used"
    - url (the listing's own web address)
    - photoUrls: the web address of every photo in that listing, in order (full-size image links, not thumbnails if you can tell)
 3. Open ${siteUrl}/inventory (I'm signed in), click "📥 Copy in from Sheds of Anniston", paste everything as a JSON list, for example:
-   [{"title":"12x24 Lofted Barn","description":"…","price":8995,"serial":"ULB-305353-1224-092126","lot":"hollis","url":"https://shedsofanniston.com/…","photoUrls":["https://shedsofanniston.com/wp-content/uploads/…jpg"]}]
+   [{"title":"12x24 Lofted Barn","description":"…","price":8995,"condition":"new","serial":"ULB-305353-1224-092126","lot":"hollis","url":"https://shedsofanniston.com/…","photoUrls":["https://shedsofanniston.com/wp-content/uploads/…jpg"]}]
    and click "Add to inventory". Listings already there (same link or serial) are skipped, so it's safe to run again.
 4. Tell me how many were added, and list any listing without a serial number so I can fill those in.`;
 }
@@ -87,19 +97,24 @@ export const needsUpdate = (i: InventoryItem) => needsPost(i) || needsRemove(i) 
 export function updatePrompt(siteUrl: string): string {
   return `Please update my building listings on shedsofanniston.com (WordPress) and Facebook Marketplace.
 
-RULE: on Facebook, ONLY ever save listings as DRAFTS. Never click Publish/Post on Facebook. I post them myself.
+RULES:
+- On Facebook, ONLY ever save listings as DRAFTS. Never click Publish/Post on Facebook. I post them myself.
+- Prices: Sheds of Anniston gets the CASH price. Facebook's price box gets the DOWN PAYMENT. Both are shown on each building
+  on my Inventory page. Never use any other price, and skip a building that has no cash price yet (tell me at the end).
 
 1. Open ${siteUrl}/inventory?view=update (I'm signed in). It shows three groups. Open each building to see its title,
    description, price, serial, lot and photos. Use its "Download photos" button to get the photos.
 
 2. NEW: buildings marked "Needs SOA" and/or "Needs FB draft".
    - Needs SOA: in the shedsofanniston.com WordPress admin, add a new listing the same way as my other building listings.
-     Use the title, description and price exactly as given, add the photos in the order shown, put the serial number in the
+     Use the title and description exactly as given. The price on Sheds of Anniston is the CASH PRICE (the site works out the
+     monthly payment by itself). Add the photos in the order shown, put the serial number in the
      listing (where my other listings keep it, or at the end of the description as "Serial: …"), and pick the same filter tags
      my other listings use: the building's lot, its style/type, its size, and new or used. Publish it.
      Back on my Inventory page, paste the new listing's web address into the building's "Sheds of Anniston link" box,
      then click "✓ On Sheds of Anniston".
-   - Needs FB draft: on Facebook Marketplace, create a listing (Item for sale) with the same title, price and description,
+   - Needs FB draft: on Facebook Marketplace, create a listing (Item for sale) with the same title and description. The Facebook
+     PRICE is the DOWN PAYMENT shown on my Inventory page (never the cash price),
      add the photos, set the location to the lot's town, and SAVE AS DRAFT. Then click "✓ FB draft saved" on my Inventory page.
 
 3. DELIVERED: buildings marked "Delete from SOA" and/or "Delete from FB". These were delivered and are off my lots.
@@ -111,7 +126,7 @@ RULE: on Facebook, ONLY ever save listings as DRAFTS. Never click Publish/Post o
 
 4. OLD FACEBOOK LISTINGS: buildings marked "Redo FB listing" (I posted them over ${RELIST_DAYS} days ago).
    - On my Inventory page click "✨ Write listing with Claude" to get a fresh title and description, and wait for it.
-   - On Facebook, delete the old listing, then create a new one with the new title, description, price and photos
+   - On Facebook, delete the old listing, then create a new one with the new title, description, the DOWN PAYMENT as the price, and photos
      (try a different first photo if there are several) and SAVE AS DRAFT. Do not publish.
    - Click "✓ FB draft saved" for that building.
 

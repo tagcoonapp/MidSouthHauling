@@ -796,3 +796,8 @@ div:first-child > .cm-open .cm-row { border-top: 0; }
 .inv-links { padding: 12px 14px; display: grid; gap: 8px; margin-bottom: 12px; }
 .inv-link-row { display: grid; grid-template-columns: minmax(120px, 1fr) 2fr auto; gap: 6px; align-items: center; }
 @media (max-width: 640px) { .inv-link-row { grid-template-columns: 1fr auto; } .inv-link-row input:nth-child(2) { grid-column: 1; } .inv-copy { justify-content: flex-start; } }
+
+.inv-prices { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.inv-calc { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; grid-column: 1 / -1; background: #f8f9fb; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.inv-calc > div { display: grid; gap: 2px; }
+@media (max-width: 640px) { .inv-calc { grid-template-columns: 1fr; } }

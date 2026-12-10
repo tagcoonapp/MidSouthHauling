@@ -1,19 +1,24 @@
 // Lot inventory: buildings come in on INV hauls (with the driver's photos), go out when a job with their serial is
 // expensed, and come off shedsofanniston.com (WordPress) by themselves when that's connected.
 import { sameBuilding, sizeFromSerial, type InventoryItem } from "../shared/inventory";
+import { retailPriceCents, salesSize } from "../shared/retailPrices";
+import { salesPrices } from "../shared/sales";
 import { newId } from "./auth";
 import type { Env } from "./env";
 
 export interface ItemRow {
   id: string; serial: string; lot: string; details: string; price_cents: number | null; title: string; description: string;
   status: InventoryItem["status"]; soa_status: InventoryItem["soaStatus"]; soa_url: string; soa_post_id: number | null; soa_error: string;
-  fb_status: InventoryItem["fbStatus"]; fb_at: string | null; delivered_job_id: string | null; delivered_at: string | null; created_at: string;
+  fb_status: InventoryItem["fbStatus"]; fb_at: string | null; condition: "new" | "used"; delivered_job_id: string | null; delivered_at: string | null; created_at: string;
   delivered_customer?: string | null;
 }
 
 export function toItem(r: ItemRow, photos: { id: string }[]): InventoryItem {
+  const condition = r.condition === "used" ? "used" : "new";
+  const sp = salesPrices(r.serial, r.price_cents, condition);
   return {
-    id: r.id, serial: r.serial, size: sizeFromSerial(r.serial), lot: r.lot, details: r.details, priceCents: r.price_cents,
+    id: r.id, serial: r.serial, size: salesSize(r.serial) || sizeFromSerial(r.serial), lot: r.lot, details: r.details, priceCents: r.price_cents,
+    condition, sheetCents: retailPriceCents(r.serial), downCents: sp.downCents, monthlyCents: sp.monthlyCents,
     title: r.title, description: r.description, status: r.status, soaStatus: r.soa_status, soaUrl: r.soa_url, soaError: r.soa_error,
     fbStatus: r.fb_status, fbAt: r.fb_at, deliveredAt: r.delivered_at, deliveredCustomer: r.delivered_customer ?? null,
     photos: photos.map((p) => ({ id: p.id, url: `/api/inventory/photos/${p.id}` })), createdAt: r.created_at,
@@ -54,16 +59,17 @@ export async function inventoryOnExpense(env: Env, job: JobLite): Promise<void> 
     if (existing) {
       // Moved between Brett's own lots, or a building that went out came back (repo): same building, back on the lot.
       await env.DB.prepare(
-        `UPDATE inventory SET lot = ?, status = 'available', delivered_job_id = NULL, delivered_at = NULL,
+        `UPDATE inventory SET lot = ?, status = 'available', condition = CASE WHEN ? <> '' THEN 'used' ELSE condition END, delivered_job_id = NULL, delivered_at = NULL,
            details = CASE WHEN ? <> '' AND instr(details, ?) = 0 THEN trim(details || char(10) || ?) ELSE details END,
            updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`,
-      ).bind(toLot, repoNote, repoNote, repoNote, existing.id).run();
+      ).bind(toLot, repoNote, repoNote, repoNote, repoNote, existing.id).run();
       return;
     }
     const id = newId();
     const details = [repoNote, job.building ? `Building: ${job.building}` : ""].filter(Boolean).join("\n");
-    await env.DB.prepare("INSERT INTO inventory (id, serial, lot, details) VALUES (?, ?, ?, ?)")
-      .bind(id, job.serial.trim().toUpperCase(), toLot, details).run();
+    const used = job.job_type === "repo";
+    await env.DB.prepare("INSERT INTO inventory (id, serial, lot, details, condition, price_cents) VALUES (?, ?, ?, ?, ?, ?)")
+      .bind(id, job.serial.trim().toUpperCase(), toLot, details, used ? "used" : "new", used ? null : retailPriceCents(job.serial)).run();
     // Copy the driver's photos (copies, so deleting the job's photos never touches these).
     const { results: photos } = await env.DB.prepare("SELECT r2_key, content_type FROM job_photos WHERE job_id = ? ORDER BY created_at").bind(job.id).all<{ r2_key: string; content_type: string }>();
     let sort = 0;

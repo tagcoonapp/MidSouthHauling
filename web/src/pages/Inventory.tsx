@@ -12,6 +12,18 @@ interface InvData { items: InventoryItem[]; wordpress: { ready: boolean; postTyp
 type View = "lots" | "update" | "delivered";
 
 const usd = (c: number | null) => (c === null ? "" : (c / 100).toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }));
+const usdc = (c: number | null) => (c === null ? "" : (c / 100).toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: c % 100 ? 2 : 0 }));
+
+/** Cash (Sheds of Anniston) · down payment (Facebook price) · monthly. */
+function SalesLine({ i }: { i: InventoryItem }) {
+  return (
+    <span className="inv-prices small">
+      <span title="Cash price, from the sales price sheet. This is what Sheds of Anniston shows.">Cash <b>{i.priceCents === null ? "not set" : usd(i.priceCents)}</b></span>
+      <span title="Facebook price is always the down payment for the width.">FB/down <b>{i.downCents === null ? "?" : usd(i.downCents)}</b></span>
+      {i.monthlyCents !== null && <span title="(cash + $300 new / $150 used) ÷ 27">Monthly <b>{usdc(i.monthlyCents)}</b></span>}
+    </span>
+  );
+}
 
 function copy(text: string) { return navigator.clipboard?.writeText(text) ?? Promise.resolve(); }
 
@@ -65,6 +77,7 @@ export function InventoryPage({ me, mobile = false }: { me: Me; mobile?: boolean
   const [copied, setCopied] = useState("");
   const edit = q.data?.access === "edit";
   const items = q.data?.items ?? [];
+  const missingPrice = items.filter((i) => i.status === "available" && i.condition === "new" && i.priceCents === null && i.sheetCents !== null).length;
   const counts = {
     lots: items.filter((i) => i.status === "available").length,
     update: items.filter(needsUpdate).length,
@@ -74,7 +87,7 @@ export function InventoryPage({ me, mobile = false }: { me: Me; mobile?: boolean
     const s = search.trim().toLowerCase();
     return items
       .filter((i) => (view === "lots" ? i.status === "available" : view === "update" ? needsUpdate(i) : i.status !== "available"))
-      .filter((i) => !s || [i.serial, i.title, i.size, lotName(i.lot), i.details].some((t) => t.toLowerCase().includes(s)));
+      .filter((i) => !s || [i.serial, i.title, i.size, lotName(i.lot), i.details, i.condition].some((t) => t.toLowerCase().includes(s)));
   }, [items, view, search]);
   const groups = useMemo(() => {
     if (view === "update") {
@@ -112,6 +125,7 @@ export function InventoryPage({ me, mobile = false }: { me: Me; mobile?: boolean
             <button className="btn small" onClick={() => doCopy("import", soaImportPrompt(site))}>📋 Prompt: copy listings in from Sheds of Anniston</button>
             <button className="btn small" onClick={() => doCopy("links", soaLinksPrompt(site))}>📋 Prompt: get Sheds of Anniston filter links</button>
             <button className="btn small" onClick={() => setImporting(!importing)}>📥 Copy in from Sheds of Anniston</button>
+            {missingPrice > 0 && <FillPrices count={missingPrice} />}
           </div>
           {copied && <div className="ok-text small">Copied. Paste it into Claude in Chrome.</div>}
           {importing && <ImportBox onDone={() => setImporting(false)} />}
@@ -176,7 +190,8 @@ function ItemCard({ item: i, edit, wpReady }: { item: InventoryItem; edit: boole
         {i.photos[0] ? <img src={i.photos[0].url} alt="" loading="lazy" /> : <span className="inv-noimg">📷</span>}
         <span className="inv-main">
           <span className="inv-serial">{i.serial || <span className="muted">No serial yet</span>}</span>
-          <span className="small">{[i.size, lotName(i.lot), usd(i.priceCents)].filter(Boolean).join(" · ") || <span className="muted">No details yet</span>}</span>
+          <span className="small">{[i.condition === "used" ? "Used" : "New", i.size, lotName(i.lot)].filter(Boolean).join(" · ")}</span>
+          <SalesLine i={i} />
           {i.title && <span className="small muted inv-title">{i.title}</span>}
           <span className="row-wrap" style={{ gap: 4 }}>
             {i.status === "delivered" && <Pill kind="mute">Delivered{i.deliveredCustomer ? ` · ${i.deliveredCustomer}` : ""}</Pill>}
@@ -261,7 +276,26 @@ function ItemDetail({ item: i, edit, wpReady }: { item: InventoryItem; edit: boo
             {INVENTORY_LOTS.map((l) => <option key={l.key} value={l.key}>{l.name}</option>)}
           </select>
         </label>
-        {field("price", "Price ($)", { placeholder: "e.g. 8995" })}
+        {field("price", "Cash price ($), from the sales price sheet", { placeholder: "e.g. 8995" })}
+        <label>New or used
+          <select value={i.condition} disabled={!edit} onChange={(e) => patch.mutate({ condition: e.target.value })}>
+            <option value="new">New</option>
+            <option value="used">Used</option>
+          </select>
+        </label>
+        {edit && i.condition === "new" && i.sheetCents !== null && i.sheetCents !== i.priceCents && (
+          <div className="small" style={{ gridColumn: "1 / -1" }}>
+            Retail sheet price for this building new: <b>{usd(i.sheetCents)}</b>{" "}
+            <button className="btn small" onClick={() => { setF({ ...f, price: String(i.sheetCents! / 100) }); patch.mutate({ price: i.sheetCents! / 100 }); }}>Use sheet price</button>
+          </div>
+        )}
+        {i.condition === "new" && i.sheetCents === null && i.priceCents === null && (
+          <div className="small muted" style={{ gridColumn: "1 / -1" }}>This style/size isn't on the retail sheet, so type the cash price.</div>
+        )}
+        <div className="inv-calc">
+          <div><span className="muted small">Facebook price (down payment)</span><b>{i.downCents === null ? "Width not on the list" : usd(i.downCents)}</b></div>
+          <div><span className="muted small">Monthly (cash + {i.condition === "used" ? "$150" : "$300"}) ÷ 27</span><b>{i.monthlyCents === null ? "Needs a cash price" : `${usdc(i.monthlyCents)}/mo`}</b></div>
+        </div>
         {field("soaUrl", "Sheds of Anniston link", { placeholder: "https://shedsofanniston.com/…" })}
       </div>
       <div className="form mt">
@@ -297,7 +331,7 @@ function ItemDetail({ item: i, edit, wpReady }: { item: InventoryItem; edit: boo
 
 function AddBuilding({ onClose }: { onClose: () => void }) {
   const qc = useQueryClient();
-  const [f, setF] = useState({ serial: "", lot: "", price: "", details: "" });
+  const [f, setF] = useState({ serial: "", lot: "", price: "", details: "", condition: "new" });
   const [files, setFiles] = useState<FileList | null>(null);
   const add = useMutation({
     mutationFn: async () => {
@@ -317,7 +351,13 @@ function AddBuilding({ onClose }: { onClose: () => void }) {
               {INVENTORY_LOTS.map((l) => <option key={l.key} value={l.key}>{l.name}</option>)}
             </select>
           </label>
-          <label>Price ($)<input inputMode="decimal" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} placeholder="optional" /></label>
+          <label>New or used
+            <select value={f.condition} onChange={(e) => setF({ ...f, condition: e.target.value })}>
+              <option value="new">New</option>
+              <option value="used">Used</option>
+            </select>
+          </label>
+          <label>Cash price ($){f.condition === "new" ? " (blank = retail sheet price)" : ""}<input inputMode="decimal" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} placeholder={f.condition === "new" ? "filled from the retail sheet" : "used: type the price"} /></label>
           <label>Details (color, roof, options…)<textarea rows={2} value={f.details} onChange={(e) => setF({ ...f, details: e.target.value })} /></label>
           <label>Photos<input type="file" accept="image/*" multiple onChange={(e) => setFiles(e.target.files)} /></label>
           {files?.length ? <div className="small muted">{files.length} photo{files.length === 1 ? "" : "s"} picked</div> : null}
@@ -421,4 +461,10 @@ function SoaLinksBox({ links, edit }: { links: SoaLink[]; edit: boolean }) {
       )}
     </div>
   );
+}
+
+function FillPrices({ count }: { count: number }) {
+  const qc = useQueryClient();
+  const fill = useMutation({ mutationFn: () => api.post<{ filled: number }>("/inventory/fill-sheet-prices"), onSuccess: () => qc.invalidateQueries({ queryKey: ["inventory"] }) });
+  return <button className="btn small" disabled={fill.isPending} onClick={() => fill.mutate()}>💲 Fill {count} missing price{count === 1 ? "" : "s"} from the retail sheet</button>;
 }
