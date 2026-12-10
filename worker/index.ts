@@ -70,10 +70,8 @@ export default {
   // Friday 11:59 PM Central (04:59 or 05:59 UTC Saturday, by daylight saving): the weekly driver payout. It runs once per Friday;
   // the nightly run catches it up if it was missed.
   scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
-    // Every 5 minutes: Claude writes any lot building's listing that's still missing (catch-up for auto-writing).
-    if (event.cron === "*/5 * * * *") { ctx.waitUntil(writeMissingListings(env).then((n) => n && console.log(`wrote ${n} listings`)).catch((e) => console.error("listings failed", e))); return; }
     if (event.cron === "10 6 * * *") ctx.waitUntil(rollOverMissedJobs(env).then((n) => console.log(`rolled ${n} missed jobs back to the pipeline`)));
-    if (event.cron === "5 14 * * *") { ctx.waitUntil(sweepInventoryTasks(env).then(() => retryTakeDowns(env)).catch((e) => console.error("take-downs failed", e))); ctx.waitUntil(catchUpNotify(env).then((n) => console.log(`messaged ${n} customers`)).catch((e) => console.error("notify failed", e))); return; }
+    if (event.cron === "5 14 * * *") { ctx.waitUntil(writeMissingListings(env).then((n) => n && console.log(`wrote ${n} listings`)).catch((e) => console.error("listings failed", e))); ctx.waitUntil(sweepInventoryTasks(env).then(() => retryTakeDowns(env)).catch((e) => console.error("take-downs failed", e))); ctx.waitUntil(catchUpNotify(env).then((n) => console.log(`messaged ${n} customers`)).catch((e) => console.error("notify failed", e))); return; }
     ctx.waitUntil(runPayday(env).catch((e) => console.error("payday failed", e)));
   },
 } satisfies ExportedHandler<Env>;
