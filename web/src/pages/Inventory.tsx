@@ -20,7 +20,7 @@ function SalesLine({ i }: { i: InventoryItem }) {
   return (
     <span className="inv-prices small">
       <span title="Cash price, from the sales price sheet. This is what Sheds of Anniston shows.">Cash <b>{i.priceCents === null ? "not set" : usd(i.priceCents)}</b></span>
-      <span title="Facebook price is always the down payment for the width.">FB/down <b>{i.downCents === null ? "?" : usd(i.downCents)}</b></span>
+      <span title="Facebook price is always the down payment for the width.">Down <b>{i.downCents === null ? "?" : usd(i.downCents)}</b></span>
       {i.monthlyCents !== null && <span title="(cash + $300 new / $150 used) ÷ 27">Monthly <b>{usdc(i.monthlyCents)}</b> + tax</span>}
     </span>
   );
@@ -47,12 +47,12 @@ function LinkButton({ url, title, label = "Send link" }: { url: string; title: s
 }
 
 /** Upload photos 6 at a time (a building can have as many as Brett wants). */
-async function uploadPhotos(itemId: string, files: FileList | File[]) {
+async function uploadPhotos(itemId: string, files: FileList | File[], write = true) {
   const all = Array.from(files);
   for (let n = 0; n < all.length; n += 6) {
     const fd = new FormData();
     for (const f of all.slice(n, n + 6)) fd.append("photo", await toJpeg(f));
-    const res = await fetch(`/api/inventory/${itemId}/photos`, { method: "POST", body: fd, credentials: "same-origin" });
+    const res = await fetch(`/api/inventory/${itemId}/photos${write ? "" : "?write=0"}`, { method: "POST", body: fd, credentials: "same-origin" });
     if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? "Upload failed.");
   }
 }
@@ -392,7 +392,7 @@ function AddBuilding({ onClose }: { onClose: () => void }) {
         const item = await api.post<InventoryItem>("/inventory", { lot, condition: b.condition, details: b.notes });
         for (let n = 0; n < b.files.length; n++) {
           setStep(`${tag}uploading picture ${n + 1} of ${b.files.length}…`);
-          await uploadPhotos(item.id, [b.files[n]!]);
+          await uploadPhotos(item.id, [b.files[n]!], false);
         }
         setStep(`${tag}finding the serial…`);
         const r = await api.post<{ serial: string; confident: boolean; note: string }>(`/inventory/${item.id}/find-serial`).catch((e: Error) => ({ serial: "", confident: false, note: e.message }));
@@ -412,12 +412,6 @@ function AddBuilding({ onClose }: { onClose: () => void }) {
         const s = (serials[n] ?? "").trim().toUpperCase();
         if (s && s !== r.serial) await api.patch(`/inventory/${r.id}`, { serial: s });
       }
-      // Claude looks at each building's pictures and writes its listing (after the serials, so size and price are right).
-      for (const [n, r] of list.entries()) {
-        setWriting(`Claude is writing listing ${n + 1} of ${list.length}…`);
-        await api.post(`/inventory/${r.id}/write`).catch(() => undefined);
-        refresh();
-      }
       setWriting("");
     },
     onSuccess: () => { refresh(); onClose(); },
@@ -430,7 +424,7 @@ function AddBuilding({ onClose }: { onClose: () => void }) {
         <div className="form">
           <div className="small muted">
             {unsure ? `Check the ${unsure} marked below. Type the serial from the tag, or leave it blank and add it later.` : "Every serial was read from its tag picture."}
-            {" "}Tag pictures are kept privately and never posted. Prices fill in from the retail sheet and your discounts.
+            {" "}Claude is writing each listing from the pictures now (it takes about a minute and keeps going if you close this). Tag pictures are kept privately and never posted.
           </div>
           {results.map((r, n) => (
             <label key={r.id}>
@@ -440,8 +434,7 @@ function AddBuilding({ onClose }: { onClose: () => void }) {
                 autoCapitalize="characters" autoCorrect="off" spellCheck={false} placeholder="serial (or add it later)" />
             </label>
           ))}
-          <button className="btn pri" disabled={save.isPending} onClick={() => save.mutate()}>{save.isPending ? writing || "Saving…" : "Done: write the listings"}</button>
-          {save.isPending && <div className="small muted">Keep this screen open until the listings are written.</div>}
+          <button className="btn pri" disabled={save.isPending} onClick={() => save.mutate()}>{save.isPending ? writing || "Saving…" : "Done"}</button>
           <ErrorText error={save.error} />
         </div>
       </Modal>

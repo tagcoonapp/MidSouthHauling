@@ -125,7 +125,7 @@ RULES:
      Back on my Inventory page, paste the new listing's web address into the building's "Sheds of Anniston link" box,
      then click "✓ On Sheds of Anniston".
    - Needs FB draft: on Facebook Marketplace, create a listing (Item for sale) with the same title and description. The Facebook
-     PRICE is the DOWN PAYMENT shown on my Inventory page (never the cash price),
+     PRICE is the "Down" amount shown on my Inventory page (never the cash price; the full pricing is already in the description),
      add the photos, set the location to the lot's town, and SAVE AS DRAFT. Then click "✓ FB draft saved" on my Inventory page.
 
 3. SOLD: buildings marked "Delete from SOA" and/or "Delete from FB". A customer bought them (or they were delivered), so they come down now.

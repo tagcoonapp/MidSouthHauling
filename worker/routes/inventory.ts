@@ -82,6 +82,7 @@ inventoryRoutes.patch("/:id", canEdit, async (c) => {
   for (const [k, col, max] of [["details", "details", 2000], ["title", "title", 200], ["description", "description", 8000], ["soaUrl", "soa_url", 500]] as const) {
     const v = str(b[k], max); if (v !== undefined) set(col, v);
   }
+  if (b.title !== undefined || b.description !== undefined) set("listing_auto", 0);
   if (b.priceAuto === true) { set("price_manual", 0); set("price_cents", null); }
   else { const p = price(b.price); if (p !== undefined) { set("price_cents", p); set("price_manual", p === null ? 0 : 1); } }
   if (["none", "posted", "remove", "removed"].includes(b.soaStatus)) { set("soa_status", b.soaStatus); set("soa_error", ""); }
@@ -95,6 +96,7 @@ inventoryRoutes.patch("/:id", canEdit, async (c) => {
   sets.push("updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')");
   await c.env.DB.prepare(`UPDATE inventory SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, c.req.param("id")).run();
   if (serial) await checkItemAgainstTasks(c.env, c.req.param("id")).catch((e) => console.error("inventory", e));
+  if (b.title === undefined && b.description === undefined && (serial !== undefined || b.condition !== undefined || b.price !== undefined || b.priceAuto || b.details !== undefined)) autoWrite(c, c.req.param("id"));
   const item = await one(c.env.DB, c.req.param("id"));
   return item ? c.json(item) : c.json({ error: "Not found." }, 404);
 });
@@ -130,6 +132,7 @@ inventoryRoutes.post("/:id/photos", canEdit, async (c) => {
     await c.env.FILES.put(key, f.stream(), { httpMetadata: { contentType: f.type } });
     await c.env.DB.prepare("INSERT INTO inventory_photos (id, item_id, r2_key, content_type, sort) VALUES (?, ?, ?, ?, ?)").bind(pid, id, key, f.type, sort++).run();
   }
+  if (c.req.query("write") !== "0") autoWrite(c, id);
   return c.json(await one(c.env.DB, id));
 });
 
@@ -182,9 +185,9 @@ const LISTING_SYSTEM = `You write listings for portable buildings (Premier Porta
 posted on shedsofanniston.com and Facebook Marketplace. Write like a friendly local dealer: plain, upbeat, no hype words in all caps.
 Use only what the details and photos show. Never invent features, dimensions, prices, warranties or financing terms that aren't given.
 Include: new or used, the size and style, what's notable in the photos (doors, windows, loft, porch, color, roof), the lot it's on,
-and the pricing exactly as given: the cash price, the rent-to-own down payment and the monthly payment (only the numbers given; don't
-work out any others). The Facebook price box will show the down payment, so make it clear early in the description that the price shown
-is the down payment and give the cash price too. End with a line inviting them to message or call (256) 399-3562.
+and ALL the pricing in the description, exactly as given: the cash price, the rent-to-own down payment and the monthly payment plus tax
+(only the numbers given; don't work out any others). The Facebook price box shows only the down payment, so make it clear early in the
+description that the price shown is the down payment, then list the cash price, down payment and monthly payment. End with a line inviting them to message or call (256) 399-3562.
 Keep the description under 1,200 characters. No emojis in the title.
 
 Look at every photo to describe the building itself as it came from Premier: style, size, color, trim, roof, doors, windows, loft,
@@ -200,19 +203,20 @@ function toBase64(buf: ArrayBuffer): string {
   return btoa(s);
 }
 
-inventoryRoutes.post("/:id/write", canEdit, async (c) => {
-  if (!c.env.ANTHROPIC_API_KEY) return c.json({ error: "Claude isn't set up on the site." }, 400);
-  const row = await c.env.DB.prepare("SELECT * FROM inventory WHERE id = ?").bind(c.req.param("id")).first<ItemRow>();
-  if (!row) return c.json({ error: "Not found." }, 404);
-  const { results: photos } = await c.env.DB.prepare("SELECT r2_key, content_type FROM inventory_photos WHERE item_id = ? ORDER BY sort LIMIT 6").bind(row.id).all<{ r2_key: string; content_type: string }>();
+/** Claude looks at the building's pictures and writes the title and description. Returns an error message, or "" when written. */
+async function writeListing(env: AppEnv["Bindings"], id: string): Promise<string> {
+  if (!env.ANTHROPIC_API_KEY) return "Claude isn't set up on the site.";
+  const row = await env.DB.prepare("SELECT * FROM inventory WHERE id = ?").bind(id).first<ItemRow>();
+  if (!row) return "Not found.";
+  const { results: photos } = await env.DB.prepare("SELECT r2_key, content_type FROM inventory_photos WHERE item_id = ? ORDER BY sort, created_at LIMIT 6").bind(row.id).all<{ r2_key: string; content_type: string }>();
   const content: Anthropic.ContentBlockParam[] = [];
   for (const p of photos) {
     if (!["image/jpeg", "image/png", "image/webp"].includes(p.content_type)) continue;
-    const obj = await c.env.FILES.get(p.r2_key);
+    const obj = await env.FILES.get(p.r2_key);
     if (!obj) continue;
     content.push({ type: "image", source: { type: "base64", media_type: p.content_type as "image/jpeg", data: toBase64(await obj.arrayBuffer()) } });
   }
-  const ep = effectivePrice(row, await loadDiscounts(c.env.DB));
+  const ep = effectivePrice(row, await loadDiscounts(env.DB));
   const sp = salesPrices(row.serial, ep.cents, ep.condition);
   const dollars = (c: number) => `$${(c / 100).toLocaleString("en-US", { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
   const facts = [
@@ -228,7 +232,7 @@ inventoryRoutes.post("/:id/write", canEdit, async (c) => {
   ].filter(Boolean).join("\n");
   content.push({ type: "text", text: `${facts || "No details given."}\n\nWrite the listing title and description.` });
   try {
-    const client = new Anthropic({ apiKey: c.env.ANTHROPIC_API_KEY, maxRetries: 2, timeout: 90_000 });
+    const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 2, timeout: 90_000 });
     const res = await client.messages.parse({
       model: "claude-sonnet-5-5",
       max_tokens: 2000,
@@ -237,13 +241,30 @@ inventoryRoutes.post("/:id/write", canEdit, async (c) => {
       messages: [{ role: "user", content }],
     });
     const out = res.parsed_output as z.infer<typeof ListingSchema> | null;
-    if (!out) return c.json({ error: "Claude's answer was incomplete. Try again." }, 502);
-    await c.env.DB.prepare("UPDATE inventory SET title = ?, description = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?")
+    if (!out) return "Claude's answer was incomplete. Try again.";
+    await env.DB.prepare("UPDATE inventory SET title = ?, description = ?, listing_auto = 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?")
       .bind(out.title.slice(0, 200), out.description.slice(0, 8000), row.id).run();
-    return c.json(await one(c.env.DB, row.id));
+    return "";
   } catch (e) {
-    return c.json({ error: `Claude couldn't write it: ${e instanceof Error ? e.message : String(e)}` }, 502);
+    return `Claude couldn't write it: ${e instanceof Error ? e.message : String(e)}`;
   }
+}
+
+/** Rewrite in the background unless Brett has edited the listing himself. */
+function autoWrite(c: { env: AppEnv["Bindings"]; executionCtx: { waitUntil(p: Promise<unknown>): void } }, id: string) {
+  c.executionCtx.waitUntil((async () => {
+    const r = await c.env.DB.prepare("SELECT title, listing_auto FROM inventory WHERE id = ?").bind(id).first<{ title: string; listing_auto: number }>();
+    if (r && (!r.title || r.listing_auto)) {
+      const err = await writeListing(c.env, id);
+      if (err) console.error("listing", id, err);
+    }
+  })().catch((e) => console.error("listing", e)));
+}
+
+inventoryRoutes.post("/:id/write", canEdit, async (c) => {
+  const err = await writeListing(c.env, c.req.param("id"));
+  if (err) return c.json({ error: err }, err === "Not found." ? 404 : 502);
+  return c.json(await one(c.env.DB, c.req.param("id")));
 });
 
 // ---------- Copy in from shedsofanniston.com (Claude in Chrome pastes a JSON list) ----------
@@ -558,14 +579,15 @@ inventoryRoutes.post("/:id/find-serial", canEdit, async (c) => {
     ]);
   }
   const serial = (out?.serial ?? "").trim().toUpperCase().replace(/\s+/g, "");
-  if (!/^[A-Z]+-\d+[A-Z]?-\d{3,4}/.test(serial)) return c.json({ serial: "", confident: false, note: "Couldn't find a readable serial tag in the pictures. Type it in.", item: await one(c.env.DB, id) });
+  if (!/^[A-Z]+-\d+[A-Z]?-\d{3,4}/.test(serial)) { autoWrite(c, id); return c.json({ serial: "", confident: false, note: "Couldn't find a readable serial tag in the pictures. Type it in.", item: await one(c.env.DB, id) }); }
   const taken = await serialTaken(c.env.DB, serial, id);
-  if (taken) return c.json({ serial, confident: false, note: `${serial} is already on another building. Check it and type the right one.`, item: await one(c.env.DB, id) });
+  if (taken) { autoWrite(c, id); return c.json({ serial, confident: false, note: `${serial} is already on another building. Check it and type the right one.`, item: await one(c.env.DB, id) }); }
   await c.env.DB.batch([
     c.env.DB.prepare("UPDATE inventory SET serial = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?").bind(serial, id),
     c.env.DB.prepare("UPDATE inventory_tags SET serial = ?, confident = ? WHERE item_id = ?").bind(serial, out?.confident ? 1 : 0, id),
   ]);
   await checkItemAgainstTasks(c.env, id).catch((e) => console.error("inventory", e));
+  autoWrite(c, id);
   return c.json({ serial, confident: !!out?.confident, note: "", item: await one(c.env.DB, id) });
 });
 
