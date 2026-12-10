@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Me } from "../../../shared/domain";
@@ -244,10 +244,8 @@ function ItemDetail({ item: i, edit, wpReady }: { item: InventoryItem; edit: boo
     onSuccess: () => { refresh(); qc.invalidateQueries({ queryKey: ["inventory-tags"] }); },
   });
   const cover = useMutation({ mutationFn: (pid: string) => api.post(`/inventory/photos/${pid}/cover`), onSuccess: refresh });
-  const file = useRef<HTMLInputElement>(null);
-  const replaceFile = useRef<HTMLInputElement>(null);
   const upload = useMutation({
-    mutationFn: async ({ files, replace }: { files: FileList; replace: boolean }) => {
+    mutationFn: async ({ files, replace }: { files: File[]; replace: boolean }) => {
       const old = i.photos.map((p) => p.id);
       await uploadPhotos(i.id, files);
       // Only after every new photo is safely up, drop the old ones.
@@ -278,16 +276,23 @@ function ItemDetail({ item: i, edit, wpReady }: { item: InventoryItem; edit: boo
           </div>
         ))}
         {edit && (
-          <button className="inv-add-photo" onClick={() => file.current?.click()} disabled={upload.isPending}>{upload.isPending ? "Uploading…" : "＋ Add photos"}</button>
+          <label className={`inv-add-photo${upload.isPending ? " busy" : ""}`}>
+            {upload.isPending ? "Uploading…" : "＋ Add photos"}
+            <input type="file" accept="image/*" multiple hidden disabled={upload.isPending}
+              onChange={(e) => { if (e.target.files?.length) upload.mutate({ files: Array.from(e.target.files), replace: false }); e.target.value = ""; }} />
+          </label>
         )}
-        <input ref={file} type="file" accept="image/*" multiple hidden onChange={(e) => { if (e.target.files?.length) upload.mutate({ files: e.target.files, replace: false }); e.target.value = ""; }} />
-        <input ref={replaceFile} type="file" accept="image/*" multiple hidden onChange={(e) => { if (e.target.files?.length) upload.mutate({ files: e.target.files, replace: true }); e.target.value = ""; }} />
       </div>
       <div className="row-wrap" style={{ gap: 6 }}>
         {edit && i.photos.length > 0 && (
-          <button className="btn small" disabled={upload.isPending} onClick={() => { if (confirm(`Pick the new photos. Once they're uploaded, the ${i.photos.length} old photo${i.photos.length === 1 ? "" : "s"} will be deleted.`)) replaceFile.current?.click(); }}>
+          <label className="btn small">
             🔄 Replace all photos
-          </button>
+            <input type="file" accept="image/*" multiple hidden disabled={upload.isPending} onChange={(e) => {
+              const fs = Array.from(e.target.files ?? []);
+              e.target.value = "";
+              if (fs.length && confirm(`Upload these ${fs.length} picture${fs.length === 1 ? "" : "s"} and delete the ${i.photos.length} old one${i.photos.length === 1 ? "" : "s"}?`)) upload.mutate({ files: fs, replace: true });
+            }} />
+          </label>
         )}
         {i.photos.length > 0 && <button className="btn small" onClick={() => downloadPhotos(i)}>⬇ Download photos</button>}
         {i.soaUrl && <LinkButton url={i.soaUrl} title={i.title || "Building"} label="Send Sheds of Anniston link" />}
@@ -580,7 +585,6 @@ function SoaLinksBox({ links, edit }: { links: SoaLink[]; edit: boolean }) {
 /** Take a picture of the serial tag; Claude reads it and saves it on the building. */
 function ScanSerial({ itemId, label = "📷 Scan serial tag" }: { itemId: string; label?: string }) {
   const qc = useQueryClient();
-  const file = useRef<HTMLInputElement>(null);
   const scan = useMutation({
     mutationFn: async (f: File) => {
       const body = await postTag(f, { itemId });
@@ -591,8 +595,10 @@ function ScanSerial({ itemId, label = "📷 Scan serial tag" }: { itemId: string
   });
   return (
     <span className="inv-scan" onClick={(e) => e.stopPropagation()}>
-      <button className="btn small pri" disabled={scan.isPending} onClick={() => file.current?.click()}>{scan.isPending ? "Reading…" : label}</button>
-      <input ref={file} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) scan.mutate(f); e.target.value = ""; }} />
+      <label className="btn small pri">
+        {scan.isPending ? "Reading…" : label}
+        <input type="file" accept="image/*" hidden disabled={scan.isPending} onChange={(e) => { const f = e.target.files?.[0]; if (f) scan.mutate(f); e.target.value = ""; }} />
+      </label>
       {scan.data?.serial && <span className="small ok-text">Saved {scan.data.serial}{scan.data.confident ? "" : ". Check it, it was hard to read"}</span>}
       {scan.error && <span className="small err-inline">{(scan.error as Error).message}</span>}
     </span>

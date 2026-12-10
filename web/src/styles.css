@@ -823,3 +823,7 @@ div:first-child > .cm-open .cm-row { border-top: 0; }
 .inv-new-bldg { border: 1px solid var(--line); border-radius: 10px; padding: 10px; display: grid; gap: 8px; }
 .inv-pick { justify-self: start; cursor: pointer; }
 .inv-lot-tools { display: flex; justify-content: flex-end; margin: -4px 0 8px; }
+
+label.inv-add-photo { display: grid; place-items: center; text-align: center; }
+label.inv-add-photo.busy { opacity: .6; }
+label.btn { cursor: pointer; }
