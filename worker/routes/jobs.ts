@@ -31,7 +31,7 @@ import { addDays, isIsoDate, localToday } from "../dates";
 import type { AppEnv, SessionUser } from "../env";
 import { toDriverJob, toOfficeJob, type JobRow, type PhotoRow } from "../serialize";
 import { notifyLater } from "../notify";
-import { inventoryOnExpense } from "../inventory";
+import { inventoryOnExpense, inventoryOnJobDeleted, inventoryOnTasks } from "../inventory";
 import { ctxOf } from "./import";
 
 export const jobRoutes = new Hono<AppEnv>();
@@ -222,6 +222,7 @@ jobRoutes.post("/", requirePermission("editSchedule"), async (c) => {
   const hold = holdsForShop(b.jobType, customerName);
   if (hold) await c.env.DB.prepare("UPDATE jobs SET shop_hold = 1 WHERE id = ?").bind(id).run();
   notifyLater(c.env, ctxOf(c), [id]);
+  c.executionCtx.waitUntil(inventoryOnTasks(c.env, [id]).catch((e) => console.error("inventory", e)));
   await logEvent(c.env.DB, id, user.id, "created", hold ? "Added to Shop builds (waiting to get to Moody)" : `Added to pipeline (${JOB_TYPE_LABELS[b.jobType as keyof typeof JOB_TYPE_LABELS]})`);
   return c.json(toOfficeJob((await getJob(c.env.DB, id))!, []), 201);
 });
@@ -372,6 +373,7 @@ jobRoutes.patch("/:id", requirePermission("editSchedule"), async (c) => {
   sets.push("updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')");
   await c.env.DB.prepare(`UPDATE jobs SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, job.id).run();
   for (const [kind, detail] of events) await logEvent(c.env.DB, job.id, user.id, kind, detail);
+  c.executionCtx.waitUntil(inventoryOnTasks(c.env, [job.id]).catch((e) => console.error("inventory", e)));
   return respondJob(c, (await getJob(c.env.DB, job.id))!, true);
 });
 
@@ -384,6 +386,8 @@ jobRoutes.delete("/:id", requirePermission("editSchedule"), async (c) => {
   const keys = results.map((r) => r.r2_key);
   if (job.pdf_key) keys.push(job.pdf_key);
   if (keys.length) await c.env.FILES.delete(keys);
+  // Before the delete: the inventory link to this job is cleared when the job goes.
+  await inventoryOnJobDeleted(c.env, job.id).catch((e) => console.error("inventory", e));
   await c.env.DB.batch([
     c.env.DB.prepare("DELETE FROM job_photos WHERE job_id = ?").bind(job.id),
     c.env.DB.prepare("DELETE FROM job_events WHERE job_id = ?").bind(job.id),

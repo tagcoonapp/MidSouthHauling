@@ -32,7 +32,8 @@ export interface InventoryItem {
   monthlyCents: number | null;
   title: string;
   description: string;
-  status: "available" | "delivered" | "archived";
+  /** sold = a task came in for it (taken down from the sites); delivered = that job was expensed. */
+  status: "available" | "sold" | "delivered" | "archived";
   soaStatus: SoaStatus;
   soaUrl: string;
   soaError: string;
@@ -93,7 +94,7 @@ export const needsRelist = (i: InventoryItem, now = Date.now()) =>
   i.status === "available" && i.fbStatus === "posted" && !!i.fbAt && now - Date.parse(i.fbAt) > RELIST_DAYS * 86_400_000;
 export const needsUpdate = (i: InventoryItem) => needsPost(i) || needsRemove(i) || needsRelist(i);
 
-/** Claude in Chrome: the one "update" run — post new buildings, delete delivered ones, redo old Facebook listings. */
+/** Claude in Chrome: the one "update" run — post new buildings, delete sold ones, redo old Facebook listings. */
 export function updatePrompt(siteUrl: string): string {
   return `Please update my building listings on shedsofanniston.com (WordPress) and Facebook Marketplace.
 
@@ -117,7 +118,7 @@ RULES:
      PRICE is the DOWN PAYMENT shown on my Inventory page (never the cash price),
      add the photos, set the location to the lot's town, and SAVE AS DRAFT. Then click "✓ FB draft saved" on my Inventory page.
 
-3. DELIVERED: buildings marked "Delete from SOA" and/or "Delete from FB". These were delivered and are off my lots.
+3. SOLD: buildings marked "Delete from SOA" and/or "Delete from FB". A customer bought them (or they were delivered), so they come down now.
    - Search shedsofanniston.com's WordPress admin for each one (use its link, serial or title) and move that listing to Trash.
    - Search my Facebook Marketplace listings (active AND drafts) for each one (title, price, photos) and delete it.
    - Then click "✓ Deleted everywhere" for that building.

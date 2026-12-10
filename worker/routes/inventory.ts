@@ -78,7 +78,7 @@ inventoryRoutes.patch("/:id", canEdit, async (c) => {
   if (["none", "posted", "remove", "removed"].includes(b.soaStatus)) { set("soa_status", b.soaStatus); set("soa_error", ""); }
   if (b.condition === "new" || b.condition === "used") set("condition", b.condition);
   if (["none", "draft", "posted"].includes(b.fbStatus)) { set("fb_status", b.fbStatus); sets.push("fb_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"); }
-  if (["available", "delivered", "archived"].includes(b.status)) {
+  if (["available", "sold", "delivered", "archived"].includes(b.status)) {
     set("status", b.status);
     if (b.status === "available") { sets.push("delivered_at = NULL", "delivered_job_id = NULL"); }
   }

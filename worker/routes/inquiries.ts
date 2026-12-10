@@ -3,6 +3,7 @@ import type { MoveInquiry } from "../../shared/domain";
 import { newId, requirePermission } from "../auth";
 import type { AppEnv } from "../env";
 import { notifyLater } from "../notify";
+import { inventoryOnTasks } from "../inventory";
 import { ctxOf } from "./import";
 
 // Private-move quote requests from the public site, and the office's list of them.
@@ -160,6 +161,7 @@ inquiryRoutes.post("/:id/to-job", async (c) => {
     c.env.DB.prepare("UPDATE move_inquiries SET status = 'booked', job_id = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?").bind(jobId, r.id),
   ]);
   notifyLater(c.env, ctxOf(c), [jobId]);
+  c.executionCtx.waitUntil(inventoryOnTasks(c.env, [jobId]).catch((e) => console.error("inventory", e)));
   const row = await c.env.DB.prepare("SELECT * FROM move_inquiries WHERE id = ?").bind(r.id).first<Row>();
   return c.json(await toInquiry(c.env.DB, row!));
 });

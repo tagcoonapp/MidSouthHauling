@@ -4,6 +4,7 @@ import { importMoody, nameKey, normSerialKey, parseImport, type ImportRow } from
 import { newId, requirePermission } from "../auth";
 import type { AppEnv } from "../env";
 import { notifyLater } from "../notify";
+import { inventoryOnTasks } from "../inventory";
 
 /** Hono throws when there is no execution context (tests). */
 export const ctxOf = (c: { executionCtx: { waitUntil(p: Promise<unknown>): void } }) => { try { return c.executionCtx; } catch { return undefined; } };
@@ -159,5 +160,6 @@ importRoutes.post("/", async (c) => {
   for (let i = 0; i < stmts.length; i += 80) await c.env.DB.batch(stmts.slice(i, i + 80));
   // Tell each new customer we've got their order (repos and INV hauls are skipped inside).
   notifyLater(c.env, ctxOf(c), newIds);
+  c.executionCtx.waitUntil(inventoryOnTasks(c.env, newIds).catch((e) => console.error("inventory", e)));
   return c.json({ rows: preview, bad, added: toAdd.length, updated: updates.length, skipped: preview.length - toAdd.length - updates.length, missing, cleared: nowFound.length });
 });

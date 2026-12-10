@@ -93,7 +93,7 @@ export function InventoryPage({ me, mobile = false }: { me: Me; mobile?: boolean
     if (view === "update") {
       return ([
         ["New: post to SOA + FB draft", list.filter(needsPost)],
-        ["Delivered: delete from SOA + FB", list.filter(needsRemove)],
+        ["Sold: delete from SOA + FB", list.filter(needsRemove)],
         [`Old FB listings (posted over ${RELIST_DAYS} days ago): redo as drafts`, list.filter((i) => needsRelist(i))],
       ] as const).filter(([, rows]) => rows.length > 0);
     }
@@ -113,7 +113,7 @@ export function InventoryPage({ me, mobile = false }: { me: Me; mobile?: boolean
       <div className="top">
         <div>
           <h1>Inventory</h1>
-          <div className="muted">Buildings on the Hollis, Piedmont, Glencoe and Anniston lots. They come off by themselves when a job with their serial is expensed.</div>
+          <div className="muted">Buildings on the Hollis, Piedmont, Glencoe and Anniston lots. As soon as a task with a building's serial comes in, it's marked sold and comes off the sites.</div>
         </div>
         {edit && <button className="btn pri" onClick={() => setAdding(true)}>+ Add building</button>}
       </div>
@@ -136,7 +136,7 @@ export function InventoryPage({ me, mobile = false }: { me: Me; mobile?: boolean
       {q.data && (edit || q.data.soaLinks.length > 0) && <SoaLinksBox links={q.data.soaLinks} edit={edit} />}
 
       <div className="row-wrap inv-views">
-        {([["lots", "On the lots"], ["update", "To update"], ["delivered", "Delivered"]] as const).map(([k, l]) => (
+        {([["lots", "On the lots"], ["update", "To update"], ["delivered", "Sold & delivered"]] as const).map(([k, l]) => (
           (k === "lots" || edit) && <button key={k} className={`driver-filter${view === k ? " on" : ""}${k === "update" && counts.update ? " alert" : ""}`} onClick={() => setView(k)}>{l} ({counts[k]})</button>
         ))}
         <input className="inv-search" type="search" placeholder="Search serial, size, lot…" value={search} onChange={(e) => setSearch(e.target.value)} />
@@ -146,7 +146,7 @@ export function InventoryPage({ me, mobile = false }: { me: Me; mobile?: boolean
       {q.isLoading && <div className="muted">Loading…</div>}
       {q.data && list.length === 0 && (
         <div className="card empty-state">
-          {view === "lots" ? (edit ? "No buildings yet. Add one, or copy your listings in from Sheds of Anniston." : "No buildings on the lots.") : view === "update" ? "Nothing to update. Everything's posted, deleted and fresh." : "Nothing delivered yet."}
+          {view === "lots" ? (edit ? "No buildings yet. Add one, or copy your listings in from Sheds of Anniston." : "No buildings on the lots.") : view === "update" ? "Nothing to update. Everything's posted, deleted and fresh." : "Nothing sold yet."}
         </div>
       )}
       {groups.map(([lot, rows]) => (
@@ -194,6 +194,7 @@ function ItemCard({ item: i, edit, wpReady }: { item: InventoryItem; edit: boole
           <SalesLine i={i} />
           {i.title && <span className="small muted inv-title">{i.title}</span>}
           <span className="row-wrap" style={{ gap: 4 }}>
+            {i.status === "sold" && <Pill kind="mute">Sold · task for {i.deliveredCustomer ?? "a customer"}</Pill>}
             {i.status === "delivered" && <Pill kind="mute">Delivered{i.deliveredCustomer ? ` · ${i.deliveredCustomer}` : ""}</Pill>}
             {i.status === "archived" && <Pill kind="mute">Archived</Pill>}
             {soaPill(i)}{fbPill(i)}

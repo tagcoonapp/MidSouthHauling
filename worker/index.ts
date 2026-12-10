@@ -14,7 +14,7 @@ import { inquiryRoutes, publicInquiryRoutes } from "./routes/inquiries";
 import { accountingRoutes, fuelRoutes, truckCostRoutes } from "./routes/accounting";
 import { notifyRoutes } from "./routes/notify";
 import { inventoryRoutes } from "./routes/inventory";
-import { retryTakeDowns } from "./inventory";
+import { retryTakeDowns, sweepInventoryTasks } from "./inventory";
 import { serveStatic } from "./static";
 import { rollOverMissedJobs } from "./rollover";
 import { runPayday } from "./payday";
@@ -71,7 +71,7 @@ export default {
   // the nightly run catches it up if it was missed.
   scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
     if (event.cron === "10 6 * * *") ctx.waitUntil(rollOverMissedJobs(env).then((n) => console.log(`rolled ${n} missed jobs back to the pipeline`)));
-    if (event.cron === "5 14 * * *") { ctx.waitUntil(retryTakeDowns(env).catch((e) => console.error("take-downs failed", e))); ctx.waitUntil(catchUpNotify(env).then((n) => console.log(`messaged ${n} customers`)).catch((e) => console.error("notify failed", e))); return; }
+    if (event.cron === "5 14 * * *") { ctx.waitUntil(sweepInventoryTasks(env).then(() => retryTakeDowns(env)).catch((e) => console.error("take-downs failed", e))); ctx.waitUntil(catchUpNotify(env).then((n) => console.log(`messaged ${n} customers`)).catch((e) => console.error("notify failed", e))); return; }
     ctx.waitUntil(runPayday(env).catch((e) => console.error("payday failed", e)));
   },
 } satisfies ExportedHandler<Env>;

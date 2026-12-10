@@ -35,10 +35,61 @@ export function inventoryLotOf(text: string | null | undefined): string | null {
   return null;
 }
 
-async function findBySerial(db: D1Database, serial: string): Promise<ItemRow | null> {
+/** The inventory building with this serial, looking only at the given statuses (first status listed wins). */
+async function findBySerial(db: D1Database, serial: string, statuses: InventoryItem["status"][] = ["available"]): Promise<ItemRow | null> {
   if (!serial.trim()) return null;
-  const { results } = await db.prepare("SELECT * FROM inventory WHERE status = 'available' AND serial != ''").all<ItemRow>();
-  return results.find((r) => sameBuilding(r.serial, serial)) ?? null;
+  const { results } = await db.prepare(`SELECT * FROM inventory WHERE serial != '' AND status IN (${statuses.map(() => "?").join(",")})`).bind(...statuses).all<ItemRow>();
+  for (const s of statuses) {
+    const hit = results.find((r) => r.status === s && sameBuilding(r.serial, serial));
+    if (hit) return hit;
+  }
+  return null;
+}
+
+/** Jobs that take a building OFF the lot to a customer (an INV haul or repo brings one in instead). */
+const takesBuildingOut = (jobType: string) => !["inv_haul", "repo", "attempted_repo", "delivery_attempt"].includes(jobType);
+
+/** Sold (a task came in for it) or delivered: off the lot, so take it down everywhere it's listed. */
+async function markGone(env: Env, item: ItemRow, jobId: string, status: "sold" | "delivered"): Promise<void> {
+  const listed = item.soa_status === "posted";
+  await env.DB.prepare(
+    `UPDATE inventory SET status = ?, delivered_job_id = ?,
+       delivered_at = CASE WHEN ? = 'delivered' THEN strftime('%Y-%m-%dT%H:%M:%fZ', 'now') ELSE delivered_at END,
+       soa_status = CASE WHEN soa_status = 'posted' THEN 'remove' ELSE soa_status END, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`,
+  ).bind(status, jobId, status, item.id).run();
+  if (listed) await takeDownSoa(env, item.id).catch(() => {});
+}
+
+/**
+ * A task came in (created, imported, from an inquiry, or its serial was filled in later). If it's for a building on
+ * Brett's lots, the building is sold: it comes off Sheds of Anniston and Facebook now, not when it's delivered.
+ */
+export async function inventoryOnTasks(env: Env, jobIds: string[]): Promise<void> {
+  for (const id of jobIds) {
+    const job = await env.DB.prepare("SELECT id, job_type, serial FROM jobs WHERE id = ?").bind(id).first<{ id: string; job_type: string; serial: string | null }>();
+    if (!job?.serial?.trim() || !takesBuildingOut(job.job_type)) continue;
+    const item = await findBySerial(env.DB, job.serial);
+    if (item) await markGone(env, item, job.id, "sold");
+  }
+}
+
+/** Morning safety net: any open task whose serial matches a building still showing as on the lot. */
+export async function sweepInventoryTasks(env: Env): Promise<void> {
+  const { n } = (await env.DB.prepare("SELECT COUNT(*) AS n FROM inventory WHERE status = 'available' AND serial != ''").first<{ n: number }>()) ?? { n: 0 };
+  if (!n) return;
+  const { results } = await env.DB.prepare(
+    "SELECT id FROM jobs WHERE serial IS NOT NULL AND serial != '' AND created_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-90 days')",
+  ).all<{ id: string }>();
+  await inventoryOnTasks(env, results.map((r) => r.id));
+}
+
+/** The task was deleted: a building it had marked sold goes back on the lot (and gets reposted). */
+export async function inventoryOnJobDeleted(env: Env, jobId: string): Promise<void> {
+  await env.DB.prepare(
+    `UPDATE inventory SET status = 'available', delivered_job_id = NULL,
+       soa_status = CASE soa_status WHEN 'removed' THEN 'none' WHEN 'remove' THEN 'posted' ELSE soa_status END,
+       updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE status = 'sold' AND delivered_job_id = ?`,
+  ).bind(jobId).run();
 }
 
 interface JobLite { id: string; job_type: string; serial: string; building: string; lot_taken_to: string | null; customer_name: string }
@@ -53,13 +104,16 @@ export async function inventoryOnExpense(env: Env, job: JobLite): Promise<void> 
   const toLot = comesIn ? inventoryLotOf(job.lot_taken_to) : null;
   if (job.job_type === "repo" && !toLot) return; // a repo taken somewhere else isn't on Brett's lots
   if (!job.serial.trim() && !toLot) return;
-  const existing = job.serial.trim() ? await findBySerial(env.DB, job.serial) : null;
+  const existing = job.serial.trim()
+    ? await findBySerial(env.DB, job.serial, toLot ? ["available", "sold", "delivered", "archived"] : ["sold", "available"])
+    : null;
   if (toLot) {
     const repoNote = job.job_type === "repo" ? `Repo from ${job.customer_name || "customer"}` : "";
     if (existing) {
       // Moved between Brett's own lots, or a building that went out came back (repo): same building, back on the lot.
       await env.DB.prepare(
         `UPDATE inventory SET lot = ?, status = 'available', condition = CASE WHEN ? <> '' THEN 'used' ELSE condition END, delivered_job_id = NULL, delivered_at = NULL,
+           soa_status = CASE soa_status WHEN 'removed' THEN 'none' WHEN 'remove' THEN 'posted' ELSE soa_status END,
            details = CASE WHEN ? <> '' AND instr(details, ?) = 0 THEN trim(details || char(10) || ?) ELSE details END,
            updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`,
       ).bind(toLot, repoNote, repoNote, repoNote, repoNote, existing.id).run();
@@ -83,14 +137,9 @@ export async function inventoryOnExpense(env: Env, job: JobLite): Promise<void> 
     }
     return;
   }
-  if (!existing) return;
-  // The building left the lot: take it down everywhere it's listed.
-  const listed = existing.soa_status === "posted";
-  await env.DB.prepare(
-    `UPDATE inventory SET status = 'delivered', delivered_job_id = ?, delivered_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
-       soa_status = CASE WHEN soa_status = 'posted' THEN 'remove' ELSE soa_status END, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`,
-  ).bind(job.id, existing.id).run();
-  if (listed) await takeDownSoa(env, existing.id).catch(() => {});
+  if (!existing || !takesBuildingOut(job.job_type)) return;
+  // Delivered: off the lot for good (usually already taken down when the task came in).
+  await markGone(env, existing, job.id, "delivered");
 }
 
 // ---------- WordPress (shedsofanniston.com) ----------
