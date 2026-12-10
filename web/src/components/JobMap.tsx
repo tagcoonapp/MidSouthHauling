@@ -56,6 +56,9 @@ export function JobMap({ jobs, lots = [], routes, dayLabel, onExitDay, onOpen, o
   const map = useRef<maplibregl.Map | null>(null);
   const markers = useRef<maplibregl.Marker[]>([]);
   const fitted = useRef(false);
+  /** The one pin hover card showing (so a pin swapped out mid-hover can't leave its card behind). */
+  const hoverCard = useRef<maplibregl.Popup | null>(null);
+  const clearHover = () => { hoverCard.current?.remove(); hoverCard.current = null; };
   const [mapReady, setMapReady] = useState(false);
   const [showLots, setShowLots] = useState(() => { try { return localStorage.getItem("mapLots") !== "0"; } catch { return true; } });
   const toggleLots = () => setShowLots((v) => { try { localStorage.setItem("mapLots", v ? "0" : "1"); } catch { /* private mode */ } return !v; });
@@ -189,12 +192,17 @@ export function JobMap({ jobs, lots = [], routes, dayLabel, onExitDay, onOpen, o
     setMapReady(true);
     const ro = new ResizeObserver(() => m.resize());
     ro.observe(el.current);
-    return () => { ro.disconnect(); m.remove(); map.current = null; };
+    // Moving the map or leaving it always clears the hover card.
+    m.on("movestart", clearHover);
+    const box = el.current;
+    box.addEventListener("mouseleave", clearHover);
+    return () => { ro.disconnect(); box.removeEventListener("mouseleave", clearHover); clearHover(); m.remove(); map.current = null; };
   }, []);
 
   useEffect(() => {
     const m = map.current;
     if (!m) return;
+    clearHover(); // the pins are rebuilt (e.g. a background refresh): don't leave a card from an old pin
     markers.current.forEach((mk) => mk.remove());
     markers.current = [];
     const placed = jobs.filter((j) => j.lat !== null && j.lng !== null);
@@ -210,9 +218,14 @@ export function JobMap({ jobs, lots = [], routes, dayLabel, onExitDay, onOpen, o
       const popup = makePopup(j, cat, days);
       // Hover: a quick card with the customer's info (no click needed).
       const hover = makeHover(j, cat, days);
-      dot.addEventListener("mouseenter", () => { if (!popup.isOpen() && !document.querySelector(".pin-ghost")) hover.setLngLat([j.lng!, j.lat!]).addTo(m); });
-      dot.addEventListener("mouseleave", () => hover.remove());
-      dot.addEventListener("pointerdown", (e) => { hover.remove(); startPinDrag(e, j, dot, m, popup); });
+      dot.addEventListener("mouseenter", () => {
+        clearHover();
+        if (popup.isOpen() || document.querySelector(".pin-ghost")) return;
+        hover.setLngLat([j.lng!, j.lat!]).addTo(m);
+        hoverCard.current = hover;
+      });
+      dot.addEventListener("mouseleave", clearHover);
+      dot.addEventListener("pointerdown", (e) => { clearHover(); startPinDrag(e, j, dot, m, popup); });
       // The map closes popups on any click; keep the pin's own click from reaching it.
       dot.addEventListener("click", (e) => e.stopPropagation());
       const mk = new maplibregl.Marker({ element: dot }).setLngLat([j.lng!, j.lat!]).addTo(m);

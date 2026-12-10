@@ -660,6 +660,10 @@ jobRoutes.post("/:id/photos", requirePermission("submitJobs"), async (c) => {
   return respondJob(c, (await getJob(c.env.DB, job.id))!);
 });
 
+/** A building that's been expensed is off our plate: its open scheduling notes are done. */
+const closeNotes = (db: D1Database, jobId: string, userId: string) =>
+  db.prepare("UPDATE scheduling_notes SET done_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), done_by = ? WHERE job_id = ? AND done_at IS NULL").bind(userId, jobId).run();
+
 jobRoutes.post("/:id/submit", requirePermission("submitJobs"), async (c) => {
   const user = c.get("user");
   const job = await getJob(c.env.DB, c.req.param("id"));
@@ -679,6 +683,8 @@ jobRoutes.post("/:id/submit", requirePermission("submitJobs"), async (c) => {
     .bind(job.id)
     .run();
   await logEvent(c.env.DB, job.id, user.id, "submitted", `Submitted as ${JOB_TYPE_LABELS[job.job_type as keyof typeof JOB_TYPE_LABELS]}`);
+  // A delivery attempt still needs delivering: its notes move to the new copy when it's approved.
+  if (job.job_type !== "delivery_attempt") await closeNotes(c.env.DB, job.id, user.id);
   // Read the photos in the background; the driver doesn't wait for it.
   await c.env.DB.prepare("UPDATE jobs SET ai_status = 'reading' WHERE id = ?").bind(job.id).run();
   c.executionCtx.waitUntil(readJobPhotos(c.env, job.id, user.id));
@@ -729,7 +735,11 @@ jobRoutes.post("/:id/approve", requirePermission("approveExpenses"), async (c) =
         .bind(newId(), newId_, job.customer_name, note, userId),
       c.env.DB.prepare("INSERT INTO job_events (id, job_id, user_id, kind, detail) VALUES (?, ?, ?, 'created', ?)")
         .bind(newId(), newId_, userId, `Back in the pipeline after a delivery attempt: ${reasonText}`),
+      // The building's open notes still apply to the next try.
+      c.env.DB.prepare("UPDATE scheduling_notes SET job_id = ? WHERE job_id = ? AND done_at IS NULL").bind(newId_, job.id),
     ]);
+  } else if (job.job_type !== "delivery_attempt") {
+    await closeNotes(c.env.DB, job.id, userId);
   }
   await logEvent(c.env.DB, job.id, userId, "approved", recordOnly ? "Approved (recorded only, no expense)" : `Approved $${(total / 100).toFixed(2)}${draft.lines.length > 1 ? ` (${draft.lines.length} expenses)` : ""}`);
   return respondJob(c, (await getJob(c.env.DB, job.id))!, true);
