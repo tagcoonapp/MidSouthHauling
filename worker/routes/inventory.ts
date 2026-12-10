@@ -217,7 +217,7 @@ inventoryRoutes.post("/:id/write", canEdit, async (c) => {
     ep.sheet !== null && !row.price_manual && `Retail price: ${dollars(ep.sheet)}, ${ep.pct}% off`,
     ep.cents !== null && `Cash price: ${dollars(ep.cents)}`,
     sp.downCents !== null && `Rent-to-own down payment: ${dollars(sp.downCents)}`,
-    sp.monthlyCents !== null && `Rent-to-own monthly payment: ${dollars(sp.monthlyCents)}/month`,
+    sp.monthlyCents !== null && `Rent-to-own monthly payment: ${dollars(sp.monthlyCents)}/month plus tax (always say "plus tax" with the monthly payment)`,
     row.details && `Brett's notes: ${row.details}`,
   ].filter(Boolean).join("\n");
   content.push({ type: "text", text: `${facts || "No details given."}\n\nWrite the listing title and description.` });

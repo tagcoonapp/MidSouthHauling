@@ -21,7 +21,7 @@ function SalesLine({ i }: { i: InventoryItem }) {
     <span className="inv-prices small">
       <span title="Cash price, from the sales price sheet. This is what Sheds of Anniston shows.">Cash <b>{i.priceCents === null ? "not set" : usd(i.priceCents)}</b></span>
       <span title="Facebook price is always the down payment for the width.">FB/down <b>{i.downCents === null ? "?" : usd(i.downCents)}</b></span>
-      {i.monthlyCents !== null && <span title="(cash + $300 new / $150 used) ÷ 27">Monthly <b>{usdc(i.monthlyCents)}</b></span>}
+      {i.monthlyCents !== null && <span title="(cash + $300 new / $150 used) ÷ 27">Monthly <b>{usdc(i.monthlyCents)}</b> + tax</span>}
     </span>
   );
 }
@@ -328,7 +328,7 @@ function ItemDetail({ item: i, edit, wpReady }: { item: InventoryItem; edit: boo
         </div>
         <div className="inv-calc">
           <div><span className="muted small">Facebook price (down payment)</span><b>{i.downCents === null ? "Width not on the list" : usd(i.downCents)}</b></div>
-          <div><span className="muted small">Monthly (cash + {i.condition === "used" ? "$150" : "$300"}) ÷ 27</span><b>{i.monthlyCents === null ? "Needs a cash price" : `${usdc(i.monthlyCents)}/mo`}</b></div>
+          <div><span className="muted small">Monthly (cash + {i.condition === "used" ? "$150" : "$300"}) ÷ 27</span><b>{i.monthlyCents === null ? "Needs a cash price" : `${usdc(i.monthlyCents)}/mo + tax`}</b></div>
         </div>
         {field("soaUrl", "Sheds of Anniston link", { placeholder: "https://shedsofanniston.com/…" })}
       </div>
