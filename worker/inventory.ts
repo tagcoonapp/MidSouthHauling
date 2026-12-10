@@ -2,23 +2,39 @@
 // expensed, and come off shedsofanniston.com (WordPress) by themselves when that's connected.
 import { sameBuilding, sizeFromSerial, sizeFromTitle, type InventoryItem } from "../shared/inventory";
 import { retailPriceCents, salesSize } from "../shared/retailPrices";
-import { salesPrices } from "../shared/sales";
+import { autoPriceCents, cleanDiscounts, discountPct, modelYear, salesPrices, type Discounts } from "../shared/sales";
 import { newId } from "./auth";
 import type { Env } from "./env";
 
 export interface ItemRow {
   id: string; serial: string; lot: string; details: string; price_cents: number | null; title: string; description: string;
   status: InventoryItem["status"]; soa_status: InventoryItem["soaStatus"]; soa_url: string; soa_post_id: number | null; soa_error: string;
-  fb_status: InventoryItem["fbStatus"]; fb_at: string | null; condition: "new" | "used"; delivered_job_id: string | null; delivered_at: string | null; created_at: string;
+  fb_status: InventoryItem["fbStatus"]; fb_at: string | null; condition: "new" | "used"; price_manual: number; delivered_job_id: string | null; delivered_at: string | null; created_at: string;
   delivered_customer?: string | null;
 }
 
-export function toItem(r: ItemRow, photos: { id: string }[]): InventoryItem {
+export async function loadDiscounts(db: D1Database): Promise<Discounts> {
+  const row = await db.prepare("SELECT value FROM settings WHERE key = 'salesDiscounts'").first<{ value: string }>();
+  try { return cleanDiscounts(row ? JSON.parse(row.value) : undefined); } catch { return cleanDiscounts(undefined); }
+}
+
+/** The price this building sells for: Brett's typed price, or the retail sheet price minus its discount. */
+export function effectivePrice(r: ItemRow, d: Discounts) {
   const condition = r.condition === "used" ? "used" : "new";
-  const sp = salesPrices(r.serial, r.price_cents, condition);
+  const sheet = retailPriceCents(r.serial);
+  const pct = discountPct(r.serial, condition, d);
+  const auto = autoPriceCents(sheet, pct);
+  return { condition, sheet, pct, auto, cents: r.price_manual ? r.price_cents : auto } as const;
+}
+
+export function toItem(r: ItemRow, photos: { id: string }[], d: Discounts): InventoryItem {
+  const ep = effectivePrice(r, d);
+  const condition = ep.condition;
+  const sp = salesPrices(r.serial, ep.cents, condition);
   return {
-    id: r.id, serial: r.serial, size: salesSize(r.serial) || sizeFromSerial(r.serial) || sizeFromTitle(r.title), lot: r.lot, details: r.details, priceCents: r.price_cents,
-    condition, sheetCents: retailPriceCents(r.serial), downCents: sp.downCents, monthlyCents: sp.monthlyCents,
+    id: r.id, serial: r.serial, size: salesSize(r.serial) || sizeFromSerial(r.serial) || sizeFromTitle(r.title), lot: r.lot, details: r.details, priceCents: ep.cents,
+    condition, sheetCents: ep.sheet, discountPct: ep.pct, autoCents: ep.auto, priceManual: !!r.price_manual, modelYear: modelYear(r.serial),
+    downCents: sp.downCents, monthlyCents: sp.monthlyCents,
     title: r.title, description: r.description, status: r.status, soaStatus: r.soa_status, soaUrl: r.soa_url, soaError: r.soa_error,
     fbStatus: r.fb_status, fbAt: r.fb_at, deliveredAt: r.delivered_at, deliveredCustomer: r.delivered_customer ?? null,
     photos: photos.map((p) => ({ id: p.id, url: `/api/inventory/photos/${p.id}` })), tag: null, createdAt: r.created_at,
@@ -122,8 +138,8 @@ export async function inventoryOnExpense(env: Env, job: JobLite): Promise<void> 
     const id = newId();
     const details = [repoNote, job.building ? `Building: ${job.building}` : ""].filter(Boolean).join("\n");
     const used = job.job_type === "repo";
-    await env.DB.prepare("INSERT INTO inventory (id, serial, lot, details, condition, price_cents) VALUES (?, ?, ?, ?, ?, ?)")
-      .bind(id, job.serial.trim().toUpperCase(), toLot, details, used ? "used" : "new", used ? null : retailPriceCents(job.serial)).run();
+    await env.DB.prepare("INSERT INTO inventory (id, serial, lot, details, condition) VALUES (?, ?, ?, ?, ?)")
+      .bind(id, job.serial.trim().toUpperCase(), toLot, details, used ? "used" : "new").run();
     // Copy the driver's photos (copies, so deleting the job's photos never touches these).
     const { results: photos } = await env.DB.prepare("SELECT r2_key, content_type FROM job_photos WHERE job_id = ? ORDER BY created_at").bind(job.id).all<{ r2_key: string; content_type: string }>();
     let sort = 0;

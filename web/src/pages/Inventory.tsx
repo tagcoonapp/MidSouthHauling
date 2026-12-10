@@ -4,11 +4,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Me } from "../../../shared/domain";
 import { INVENTORY_LOTS, lotName, matchesSearch, sizeFromTitle, needsPost, needsRelist, needsRemove, needsUpdate, RELIST_DAYS, soaImportPrompt, soaLinksPrompt, updatePrompt, type InventoryItem } from "../../../shared/inventory";
 import { api } from "../api";
+import type { Discounts } from "../../../shared/sales";
 import { ErrorText, Modal } from "../components/bits";
 import { fmtDateTime } from "../util";
 
 interface SoaLink { label: string; url: string }
-interface InvData { items: InventoryItem[]; wordpress: { ready: boolean; postType: string | null }; soaLinks: SoaLink[]; access: "edit" | "view" }
+interface InvData { items: InventoryItem[]; wordpress: { ready: boolean; postType: string | null }; soaLinks: SoaLink[]; discounts: Discounts; access: "edit" | "view" }
 type View = "lots" | "update" | "delivered";
 
 const usd = (c: number | null) => (c === null ? "" : (c / 100).toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }));
@@ -50,7 +51,7 @@ async function uploadPhotos(itemId: string, files: FileList | File[]) {
   const all = Array.from(files);
   for (let n = 0; n < all.length; n += 6) {
     const fd = new FormData();
-    all.slice(n, n + 6).forEach((f) => fd.append("photo", f));
+    for (const f of all.slice(n, n + 6)) fd.append("photo", await toJpeg(f));
     const res = await fetch(`/api/inventory/${itemId}/photos`, { method: "POST", body: fd, credentials: "same-origin" });
     if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? "Upload failed.");
   }
@@ -87,8 +88,6 @@ export function InventoryPage({ me, mobile = false }: { me: Me; mobile?: boolean
     setCollapsed(next);
     try { localStorage.setItem("inv-collapsed", JSON.stringify([...next])); } catch { /* private mode */ }
   };
-  const lotKey = (label: string) => (label === "No lot picked" ? "" : INVENTORY_LOTS.find((l) => l.name === label)?.key ?? null);
-  const missingPrice = items.filter((i) => i.status === "available" && i.condition === "new" && i.priceCents === null && i.sheetCents !== null).length;
   const counts = {
     lots: items.filter((i) => i.status === "available").length,
     update: items.filter(needsUpdate).length,
@@ -125,7 +124,7 @@ export function InventoryPage({ me, mobile = false }: { me: Me; mobile?: boolean
           <h1>Inventory</h1>
           <div className="muted">Buildings on the Hollis, Piedmont, Glencoe and Anniston lots. As soon as a task with a building's serial comes in, it's marked sold and comes off the sites.</div>
         </div>
-        {edit && <button className="btn pri" onClick={() => setAdding(true)}>+ Add building</button>}
+        {edit && <button className="btn pri" onClick={() => setAdding(true)}>+ Add buildings</button>}
       </div>
 
       {edit && !mobile && (
@@ -135,7 +134,6 @@ export function InventoryPage({ me, mobile = false }: { me: Me; mobile?: boolean
             <button className="btn small" onClick={() => doCopy("import", soaImportPrompt(site))}>📋 Prompt: copy listings in from Sheds of Anniston</button>
             <button className="btn small" onClick={() => doCopy("links", soaLinksPrompt(site))}>📋 Prompt: get Sheds of Anniston filter links</button>
             <button className="btn small" onClick={() => setImporting(!importing)}>📥 Copy in from Sheds of Anniston</button>
-            {missingPrice > 0 && <FillPrices count={missingPrice} />}
           </div>
           {copied && <div className="ok-text small">Copied. Paste it into Claude in Chrome.</div>}
           {importing && <ImportBox onDone={() => setImporting(false)} />}
@@ -143,7 +141,7 @@ export function InventoryPage({ me, mobile = false }: { me: Me; mobile?: boolean
         </div>
       )}
 
-      {edit && <TagTray items={items} />}
+      {edit && q.data && <DiscountsBox d={q.data.discounts} />}
       {q.data && (edit || q.data.soaLinks.length > 0) && <SoaLinksBox links={q.data.soaLinks} edit={edit} />}
 
       <div className="row-wrap inv-views">
@@ -170,7 +168,7 @@ export function InventoryPage({ me, mobile = false }: { me: Me; mobile?: boolean
               <span className="inv-caret">{collapsed.has(lot) && !search.trim() ? "▸" : "▾"}</span> {lot} <span className="muted">({rows.length})</span>
             </button>
           </h2>
-          {edit && view === "lots" && lotKey(lot) !== null && <UploadTags lot={lotKey(lot)!} label={lot} />}
+          {edit && view === "lots" && !search.trim() && !collapsed.has(lot) && <DeleteLot label={lot} count={rows.length} />}
           {(!collapsed.has(lot) || !!search.trim()) && (
             <div className="inv-list">
               {rows.map((i) => <ItemCard key={i.id} item={i} edit={edit} wpReady={!!q.data?.wordpress.ready} />)}
@@ -218,6 +216,7 @@ function ItemCard({ item: i, edit, wpReady }: { item: InventoryItem; edit: boole
             {i.status === "sold" && <Pill kind="mute">Sold · task for {i.deliveredCustomer ?? "a customer"}</Pill>}
             {i.status === "delivered" && <Pill kind="mute">Delivered{i.deliveredCustomer ? ` · ${i.deliveredCustomer}` : ""}</Pill>}
             {i.status === "archived" && <Pill kind="mute">Archived</Pill>}
+            {!i.serial && i.status === "available" && <Pill kind="warn">Needs serial</Pill>}
             {soaPill(i)}{fbPill(i)}
             <span className="small muted">{i.photos.length} photo{i.photos.length === 1 ? "" : "s"}</span>
           </span>
@@ -225,7 +224,6 @@ function ItemCard({ item: i, edit, wpReady }: { item: InventoryItem; edit: boole
       </button>
       <div className="inv-copy">
         {i.serial && <button className="btn small" onClick={() => copy(i.serial).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); })}>{copied ? "✓ Copied" : "Copy serial"}</button>}
-        {!i.serial && edit && <ScanSerial itemId={i.id} />}
         {i.soaUrl && i.status === "available" && <LinkButton url={i.soaUrl} title={i.title || `${i.size} building`} />}
       </div>
       {open && <ItemDetail item={i} edit={edit} wpReady={wpReady} />}
@@ -313,22 +311,21 @@ function ItemDetail({ item: i, edit, wpReady }: { item: InventoryItem; edit: boo
             {INVENTORY_LOTS.map((l) => <option key={l.key} value={l.key}>{l.name}</option>)}
           </select>
         </label>
-        {field("price", "Cash price ($), from the sales price sheet", { placeholder: "e.g. 8995" })}
+        {field("price", "Cash price ($)", { placeholder: i.autoCents === null ? "type the price" : String(i.autoCents / 100) })}
         <label>New or used
           <select value={i.condition} disabled={!edit} onChange={(e) => patch.mutate({ condition: e.target.value })}>
             <option value="new">New</option>
             <option value="used">Used</option>
           </select>
         </label>
-        {edit && i.condition === "new" && i.sheetCents !== null && i.sheetCents !== i.priceCents && (
-          <div className="small" style={{ gridColumn: "1 / -1" }}>
-            Retail sheet price for this building new: <b>{usd(i.sheetCents)}</b>{" "}
-            <button className="btn small" onClick={() => { setF({ ...f, price: String(i.sheetCents! / 100) }); patch.mutate({ price: i.sheetCents! / 100 }); }}>Use sheet price</button>
-          </div>
-        )}
-        {i.condition === "new" && i.sheetCents === null && i.priceCents === null && (
-          <div className="small muted" style={{ gridColumn: "1 / -1" }}>This style/size isn't on the retail sheet, so type the cash price.</div>
-        )}
+        <div className="small" style={{ gridColumn: "1 / -1" }}>
+          {i.sheetCents === null
+            ? <span className="muted">{i.serial ? "This style/size isn't on the retail sheet, so type the cash price." : "Add the serial and the price fills in from the retail sheet."}</span>
+            : <>Automatic: retail {usd(i.sheetCents)} − {i.discountPct}% ({i.condition === "new" ? "new" : i.modelYear ? `’${i.modelYear} model` : "used"}) = <b>{usd(i.autoCents)}</b></>}
+          {i.priceManual && i.autoCents !== null && edit && (
+            <> · You typed {usd(i.priceCents)} <button className="btn small" onClick={() => { patch.mutate({ priceAuto: true }); setF({ ...f, price: String(i.autoCents! / 100) }); }}>Use automatic</button></>
+          )}
+        </div>
         <div className="inv-calc">
           <div><span className="muted small">Facebook price (down payment)</span><b>{i.downCents === null ? "Width not on the list" : usd(i.downCents)}</b></div>
           <div><span className="muted small">Monthly (cash + {i.condition === "used" ? "$150" : "$300"}) ÷ 27</span><b>{i.monthlyCents === null ? "Needs a cash price" : `${usdc(i.monthlyCents)}/mo`}</b></div>
@@ -357,7 +354,7 @@ function ItemDetail({ item: i, edit, wpReady }: { item: InventoryItem; edit: boo
           {i.status === "available" && <button className="btn small" onClick={() => { if (confirm("Mark this building as gone from the lot?")) patch.mutate({ status: "delivered", soaStatus: i.soaStatus === "posted" ? "remove" : i.soaStatus }); }}>Mark gone</button>}
           {i.status !== "available" && <button className="btn small" onClick={() => patch.mutate({ status: "available" })}>Back on the lot</button>}
           {i.status === "delivered" && !needsRemove(i) && <button className="btn small" onClick={() => patch.mutate({ status: "archived" })}>Archive</button>}
-          <button className="btn small danger" onClick={() => { if (confirm("Delete this building and its photos?")) del.mutate(); }}>Delete</button>
+          <button className="btn small danger" onClick={() => { if (confirm("Are you sure? This deletes this building and its pictures. It can't be undone.")) del.mutate(); }}>Delete</button>
         </div>
       )}
       {takeDown.data && takeDown.data.result !== "removed" && <div className="err-inline small mt">{takeDown.data.result}</div>}
@@ -366,41 +363,109 @@ function ItemDetail({ item: i, edit, wpReady }: { item: InventoryItem; edit: boo
   );
 }
 
+interface NewBuilding { condition: "new" | "used"; files: File[] }
+interface Added { id: string; serial: string; confident: boolean; note: string; pictures: number }
+
+/** Pick the lot, then each building's pictures (one building at a time), then upload them all at once. */
 function AddBuilding({ onClose }: { onClose: () => void }) {
   const qc = useQueryClient();
-  const [f, setF] = useState({ serial: "", lot: "", price: "", details: "", condition: "new" });
-  const [files, setFiles] = useState<FileList | null>(null);
+  const [lot, setLot] = useState(() => { try { return localStorage.getItem("inv-last-lot") ?? ""; } catch { return ""; } });
+  const [list, setList] = useState<NewBuilding[]>([{ condition: "new", files: [] }]);
+  const [step, setStep] = useState("");
+  const [results, setResults] = useState<Added[] | null>(null);
+  const [serials, setSerials] = useState<string[]>([]);
+  const refresh = () => qc.invalidateQueries({ queryKey: ["inventory"] });
+  const ready = list.filter((b) => b.files.length > 0);
+  const setOne = (n: number, b: Partial<NewBuilding>) => setList(list.map((x, m) => (m === n ? { ...x, ...b } : x)));
   const add = useMutation({
     mutationFn: async () => {
-      const item = await api.post<InventoryItem>("/inventory", f);
-      if (files?.length) await uploadPhotos(item.id, files);
-      return item;
+      try { localStorage.setItem("inv-last-lot", lot); } catch { /* private mode */ }
+      const out: Added[] = [];
+      for (const [k, b] of ready.entries()) {
+        const tag = ready.length > 1 ? `Building ${k + 1} of ${ready.length}: ` : "";
+        setStep(`${tag}saving…`);
+        const item = await api.post<InventoryItem>("/inventory", { lot, condition: b.condition });
+        for (let n = 0; n < b.files.length; n++) {
+          setStep(`${tag}uploading picture ${n + 1} of ${b.files.length}…`);
+          await uploadPhotos(item.id, [b.files[n]!]);
+        }
+        setStep(`${tag}finding the serial…`);
+        const r = await api.post<{ serial: string; confident: boolean; note: string }>(`/inventory/${item.id}/find-serial`).catch((e: Error) => ({ serial: "", confident: false, note: e.message }));
+        out.push({ id: item.id, pictures: b.files.length, ...r });
+        refresh();
+      }
+      return out;
     },
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["inventory"] }); onClose(); },
+    onSuccess: (r) => { setResults(r); setSerials(r.map((x) => x.serial)); setStep(""); },
+    onError: () => { setStep(""); refresh(); },
   });
+  const save = useMutation({
+    mutationFn: async () => {
+      for (const [n, r] of (results ?? []).entries()) {
+        const s = (serials[n] ?? "").trim().toUpperCase();
+        if (s && s !== r.serial) await api.patch(`/inventory/${r.id}`, { serial: s });
+      }
+    },
+    onSuccess: () => { refresh(); onClose(); },
+  });
+
+  if (results) {
+    const unsure = results.filter((r) => !r.serial || r.note || !r.confident).length;
+    return (
+      <Modal title={`Added ${results.length} building${results.length === 1 ? "" : "s"}`} onClose={onClose}>
+        <div className="form">
+          <div className="small muted">
+            {unsure ? `Check the ${unsure} marked below. Type the serial from the tag, or leave it blank and add it later.` : "Every serial was read from its tag picture."}
+            {" "}Tag pictures are kept privately and never posted. Prices fill in from the retail sheet and your discounts.
+          </div>
+          {results.map((r, n) => (
+            <label key={r.id}>
+              Building {n + 1} ({r.pictures} picture{r.pictures === 1 ? "" : "s"}){r.serial && r.confident && !r.note ? " ✓" : ""}
+              {(r.note || (r.serial && !r.confident)) && <span className="small err-inline"> {r.note || "Hard to read, check it"}</span>}
+              <input value={serials[n] ?? ""} onChange={(e) => setSerials(serials.map((x, m) => (m === n ? e.target.value.toUpperCase() : x)))}
+                autoCapitalize="characters" autoCorrect="off" spellCheck={false} placeholder="serial (or add it later)" />
+            </label>
+          ))}
+          <button className="btn pri" disabled={save.isPending} onClick={() => save.mutate()}>{save.isPending ? "Saving…" : "Done"}</button>
+          <ErrorText error={save.error} />
+        </div>
+      </Modal>
+    );
+  }
   return (
-    <Modal title="Add a building" onClose={onClose}>
-        <form className="form" onSubmit={(e) => { e.preventDefault(); add.mutate(); }}>
-          <label>Serial #<input value={f.serial} onChange={(e) => setF({ ...f, serial: e.target.value })} autoCapitalize="characters" autoCorrect="off" spellCheck={false} placeholder="from the building tag" autoFocus /></label>
-          <label>Lot
-            <select value={f.lot} onChange={(e) => setF({ ...f, lot: e.target.value })} required>
-              <option value="">Pick a lot</option>
-              {INVENTORY_LOTS.map((l) => <option key={l.key} value={l.key}>{l.name}</option>)}
-            </select>
-          </label>
-          <label>New or used
-            <select value={f.condition} onChange={(e) => setF({ ...f, condition: e.target.value })}>
-              <option value="new">New</option>
-              <option value="used">Used</option>
-            </select>
-          </label>
-          <label>Cash price ($){f.condition === "new" ? " (blank = retail sheet price)" : ""}<input inputMode="decimal" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} placeholder={f.condition === "new" ? "filled from the retail sheet" : "used: type the price"} /></label>
-          <label>Details (color, roof, options…)<textarea rows={2} value={f.details} onChange={(e) => setF({ ...f, details: e.target.value })} /></label>
-          <label>Photos<input type="file" accept="image/*" multiple onChange={(e) => setFiles(e.target.files)} /></label>
-          {files?.length ? <div className="small muted">{files.length} photo{files.length === 1 ? "" : "s"} picked</div> : null}
-          <button className="btn pri" disabled={add.isPending}>{add.isPending ? "Saving…" : "Add building"}</button>
-          <ErrorText error={add.error} />
-        </form>
+    <Modal title="Add buildings" onClose={() => { if (!add.isPending) onClose(); }}>
+      <form className="form" onSubmit={(e) => { e.preventDefault(); add.mutate(); }}>
+        <label>Lot
+          <select value={lot} onChange={(e) => setLot(e.target.value)} required disabled={add.isPending}>
+            <option value="">Pick a lot</option>
+            {INVENTORY_LOTS.map((l) => <option key={l.key} value={l.key}>{l.name}</option>)}
+          </select>
+        </label>
+        {list.map((b, n) => (
+          <div key={n} className="inv-new-bldg">
+            <div className="row">
+              <b>Building {n + 1}</b>
+              {list.length > 1 && !add.isPending && <button type="button" className="icon-btn" aria-label="Remove this building" onClick={() => setList(list.filter((_, m) => m !== n))}>✕</button>}
+            </div>
+            <div className="row-wrap" style={{ gap: 6 }}>
+              {(["new", "used"] as const).map((c) => (
+                <button type="button" key={c} className={`driver-filter${b.condition === c ? " on" : ""}`} onClick={() => setOne(n, { condition: c })}>{c === "new" ? "New" : "Used / repo"}</button>
+              ))}
+            </div>
+            <label className="btn small inv-pick">
+              {b.files.length ? `✓ ${b.files.length} picture${b.files.length === 1 ? "" : "s"} (tap to change)` : "📷 Pick this building's pictures"}
+              <input type="file" accept="image/*" multiple hidden onChange={(e) => setOne(n, { files: Array.from(e.target.files ?? []) })} />
+            </label>
+          </div>
+        ))}
+        {!add.isPending && <button type="button" className="btn" onClick={() => setList([...list, { condition: list[list.length - 1]?.condition ?? "new", files: [] }])}>+ Next building</button>}
+        <div className="small muted">Include one close-up of each building's serial tag. Claude reads the serial from it and keeps that picture private.</div>
+        <button className="btn pri" disabled={add.isPending || !lot || !ready.length}>
+          {add.isPending ? step || "Working…" : `Upload ${ready.length} building${ready.length === 1 ? "" : "s"}`}
+        </button>
+        {add.isPending && <div className="small muted">Keep this screen open until it finishes.</div>}
+        <ErrorText error={add.error} />
+      </form>
     </Modal>
   );
 }
@@ -500,12 +565,6 @@ function SoaLinksBox({ links, edit }: { links: SoaLink[]; edit: boolean }) {
   );
 }
 
-function FillPrices({ count }: { count: number }) {
-  const qc = useQueryClient();
-  const fill = useMutation({ mutationFn: () => api.post<{ filled: number }>("/inventory/fill-sheet-prices"), onSuccess: () => qc.invalidateQueries({ queryKey: ["inventory"] }) });
-  return <button className="btn small" disabled={fill.isPending} onClick={() => fill.mutate()}>💲 Fill {count} missing price{count === 1 ? "" : "s"} from the retail sheet</button>;
-}
-
 /** Take a picture of the serial tag; Claude reads it and saves it on the building. */
 function ScanSerial({ itemId, label = "📷 Scan serial tag" }: { itemId: string; label?: string }) {
   const qc = useQueryClient();
@@ -529,94 +588,6 @@ function ScanSerial({ itemId, label = "📷 Scan serial tag" }: { itemId: string
 }
 
 interface TagData { id: string; serial: string; confident: boolean; lot: string; itemId: string | null; error: string; photoUrl: string; createdAt: string }
-
-/** Pick all the serial tag pictures for a lot at once; each is read and put on the matching building. */
-function UploadTags({ lot, label }: { lot: string; label: string }) {
-  const qc = useQueryClient();
-  const file = useRef<HTMLInputElement>(null);
-  const [progress, setProgress] = useState<{ done: number; total: number; matched: number; tray: number; errors: string[] } | null>(null);
-  const run = async (files: File[]) => {
-    const p = { done: 0, total: files.length, matched: 0, tray: 0, errors: [] as string[] };
-    setProgress({ ...p });
-    for (const f of files) {
-      try {
-        const body = await postTag(f, { lot });
-        if (body.assignedTo) p.matched++; else p.tray++;
-      } catch (e) { p.errors.push(e instanceof Error ? e.message : String(e)); }
-      p.done++;
-      setProgress({ ...p, errors: [...p.errors] });
-      qc.invalidateQueries({ queryKey: ["inventory-tags"] });
-    }
-    qc.invalidateQueries({ queryKey: ["inventory"] });
-    qc.invalidateQueries({ queryKey: ["inventory-tags"] });
-  };
-  const busy = progress !== null && progress.done < progress.total;
-  return (
-    <div className="inv-upload-tags">
-      <button className="btn small" disabled={busy} onClick={() => file.current?.click()}>📷 Upload serial tags{lot ? ` for ${label}` : ""}</button>
-      <input ref={file} type="file" accept="image/*" multiple hidden onChange={(e) => { const fs = Array.from(e.target.files ?? []); if (fs.length) void run(fs); e.target.value = ""; }} />
-      {progress && (
-        <span className="small">
-          {busy ? `Reading ${progress.done + 1} of ${progress.total}…` : `Done: ${progress.matched} put on buildings`}
-          {progress.tray ? `, ${progress.tray} waiting in Serial tags to sort (top of the page)` : ""}
-          {progress.errors.length ? `, ${progress.errors.length} didn't upload` : ""}
-        </span>
-      )}
-      {progress?.errors.map((e, n) => <div key={n} className="small err-inline">{e}</div>)}
-    </div>
-  );
-}
-
-/** Tag pictures that couldn't be matched to one building: pick which building each belongs to. */
-function TagTray({ items }: { items: InventoryItem[] }) {
-  const q = useQuery({ queryKey: ["inventory-tags"], queryFn: () => api.get<{ tags: TagData[] }>("/inventory/tags") });
-  const tags = q.data?.tags ?? [];
-  if (!tags.length) return null;
-  return (
-    <div className="card inv-tray">
-      <b>Serial tags to sort ({tags.length})</b>
-      <div className="small muted">These didn't match exactly one building. Check the serial, then pick the building. The pictures stay private.</div>
-      {tags.map((t) => <TrayTag key={t.id} tag={t} items={items} />)}
-    </div>
-  );
-}
-
-function TrayTag({ tag, items }: { tag: TagData; items: InventoryItem[] }) {
-  const qc = useQueryClient();
-  const [serial, setSerial] = useState(tag.serial);
-  const size = (serial.match(/-(\d{3,4})(?:-|$)/)?.[1] ?? "");
-  const sizeKey = size ? (size.length === 4 ? `${Number(size.slice(0, 2))}x${Number(size.slice(2))}` : `${size[0]}x${Number(size.slice(1))}`) : "";
-  const open = items.filter((i) => i.status === "available" && !i.serial);
-  const sameSize = (i: InventoryItem) => !!sizeKey && (sizeFromTitle(i.title) === sizeKey || i.size.endsWith(sizeKey));
-  const ranked = [...open].sort((a, b) => Number(sameSize(b)) - Number(sameSize(a)) || Number(b.lot === tag.lot) - Number(a.lot === tag.lot));
-  const [pick, setPick] = useState("");
-  const done = () => { qc.invalidateQueries({ queryKey: ["inventory-tags"] }); qc.invalidateQueries({ queryKey: ["inventory"] }); };
-  const assign = useMutation({ mutationFn: () => api.patch(`/inventory/tags/${tag.id}`, { itemId: pick, serial }), onSuccess: done });
-  const del = useMutation({ mutationFn: () => api.del(`/inventory/tags/${tag.id}`), onSuccess: done });
-  return (
-    <div className="inv-tray-row">
-      <a href={tag.photoUrl} target="_blank" rel="noreferrer"><img src={tag.photoUrl} alt="Serial tag" loading="lazy" /></a>
-      <div className="form">
-        <label>Serial{!tag.confident && tag.serial ? " (hard to read, check it)" : ""}
-          <input value={serial} onChange={(e) => setSerial(e.target.value.toUpperCase())} placeholder={tag.error || "Type it from the picture"} autoCapitalize="characters" spellCheck={false} />
-        </label>
-        <label>Which building?
-          <select value={pick} onChange={(e) => setPick(e.target.value)}>
-            <option value="">Pick a building with no serial</option>
-            {ranked.map((i) => (
-              <option key={i.id} value={i.id}>{sameSize(i) ? "★ " : ""}{lotName(i.lot) || "No lot"} · {i.title || i.size || "Untitled"}</option>
-            ))}
-          </select>
-        </label>
-        <div className="row-wrap" style={{ gap: 6 }}>
-          <button className="btn small pri" disabled={!pick || !serial || assign.isPending} onClick={() => assign.mutate()}>Put on building</button>
-          <button className="btn small danger" onClick={() => { if (confirm("Delete this tag picture?")) del.mutate(); }}>Delete</button>
-        </div>
-        <ErrorText error={assign.error || del.error} />
-      </div>
-    </div>
-  );
-}
 
 /** Phones hand over HEIC or huge pictures: redraw as a JPEG (max 2000px) so the serial reader can always open it. */
 async function toJpeg(file: File): Promise<File> {
@@ -651,4 +622,58 @@ async function postTag(f: File, extra: Record<string, string>) {
   const body = (await res.json().catch(() => ({}))) as { error?: string; note?: string; tag?: TagData; assignedTo?: string | null };
   if (!res.ok) throw new Error(body.error ?? `Upload failed (${res.status}).`);
   return body;
+}
+
+/** Percent off the retail sheet: new, and used/repos by model year (last two digits of the serial's date). */
+function DiscountsBox({ d }: { d: Discounts }) {
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [v, setV] = useState(d);
+  const years = Object.keys(v.years).sort().reverse();
+  const save = useMutation({ mutationFn: () => api.put("/inventory/discounts", v), onSuccess: () => { qc.invalidateQueries({ queryKey: ["inventory"] }); setOpen(false); } });
+  const box = (label: string, value: number, set: (n: number) => void) => (
+    <label key={label} className="inv-disc">{label}
+      <span><input inputMode="decimal" value={String(value)} onChange={(e) => set(Number(e.target.value.replace(/[^\d.]/g, "")) || 0)} />%</span>
+    </label>
+  );
+  const summary = [`New ${d.newPct}%`, ...Object.keys(d.years).sort().reverse().map((y) => `’${y} ${d.years[y]}%`), `older ${d.olderPct}%`].join(" · ");
+  return (
+    <div className="card inv-links">
+      <div className="row">
+        <span><b>Discounts off the retail sheet</b> <span className="small muted">{summary}</span></span>
+        {!open && <button className="btn small" onClick={() => { setV(d); setOpen(true); }}>Change</button>}
+      </div>
+      {open && (
+        <div className="form">
+          <div className="inv-disc-grid">
+            {box("New", v.newPct, (n) => setV({ ...v, newPct: n }))}
+            {years.map((y) => box(`Used ’${y}`, v.years[y]!, (n) => setV({ ...v, years: { ...v.years, [y]: n } })))}
+            {box("Used older", v.olderPct, (n) => setV({ ...v, olderPct: n }))}
+          </div>
+          <div className="row-wrap" style={{ gap: 6 }}>
+            <button className="btn small" onClick={() => { const next = String(Math.max(...years.map(Number), 25) + 1).padStart(2, "0"); setV({ ...v, years: { ...v.years, [next]: v.years[years[0]!] ?? 30 } }); }}>+ Add next year</button>
+            <button className="btn small pri" disabled={save.isPending} onClick={() => save.mutate()}>{save.isPending ? "Saving…" : "Save"}</button>
+            <button className="btn small" onClick={() => setOpen(false)}>Cancel</button>
+          </div>
+          <div className="small muted">Every building's price updates by itself, except ones where you typed a price.</div>
+          <ErrorText error={save.error} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DeleteLot({ label, count }: { label: string; count: number }) {
+  const qc = useQueryClient();
+  const key = label === "No lot picked" ? "" : INVENTORY_LOTS.find((l) => l.name === label)?.key;
+  const del = useMutation({ mutationFn: () => api.post<{ deleted: number }>("/inventory/delete-lot", { lot: key }), onSuccess: () => qc.invalidateQueries({ queryKey: ["inventory"] }) });
+  if (key === undefined) return null;
+  return (
+    <div className="inv-lot-tools">
+      <button className="btn small danger" disabled={del.isPending} onClick={() => {
+        if (confirm(`Are you sure? This deletes all ${count} building${count === 1 ? "" : "s"} on ${label}, with their pictures. It can't be undone.`)) del.mutate();
+      }}>{del.isPending ? "Deleting…" : `Delete all on ${label}`}</button>
+      <ErrorText error={del.error} />
+    </div>
+  );
 }

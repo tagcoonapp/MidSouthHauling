@@ -5,10 +5,10 @@ import { z } from "zod";
 import { inventoryAccess } from "../../shared/domain";
 import { isInventoryLot, lotName, sameBuilding, sizeFromTitle } from "../../shared/inventory";
 import { RETAIL_NAMES, retailPriceCents, salesSize, serialStyleSize } from "../../shared/retailPrices";
-import { salesPrices } from "../../shared/sales";
+import { cleanDiscounts, salesPrices } from "../../shared/sales";
 import { newId } from "../auth";
 import type { AppEnv } from "../env";
-import { checkItemAgainstTasks, soaPostType, takeDownSoa, toItem, wpFetch, wpReady, type ItemRow } from "../inventory";
+import { checkItemAgainstTasks, effectivePrice, loadDiscounts, soaPostType, takeDownSoa, toItem, wpFetch, wpReady, type ItemRow } from "../inventory";
 
 export const inventoryRoutes = new Hono<AppEnv>();
 const canSee: MiddlewareHandler<AppEnv> = async (c, next) => {
@@ -31,9 +31,10 @@ async function load(db: D1Database, where = "", binds: unknown[] = []) {
   const { results: tags } = await db.prepare(
     `SELECT id, item_id FROM inventory_tags WHERE item_id IN (${results.map(() => "?").join(",")}) ORDER BY created_at DESC`,
   ).bind(...results.map((r) => r.id)).all<{ id: string; item_id: string }>();
+  const discounts = await loadDiscounts(db);
   return results.map((r) => {
     const t = tags.find((x) => x.item_id === r.id);
-    return { ...toItem(r, photos.filter((p) => p.item_id === r.id)), tag: t ? { id: t.id, url: `/api/inventory/tags/${t.id}/photo` } : null };
+    return { ...toItem(r, photos.filter((p) => p.item_id === r.id), discounts), tag: t ? { id: t.id, url: `/api/inventory/tags/${t.id}/photo` } : null };
   });
 }
 const one = async (db: D1Database, id: string) => (await load(db, "WHERE i.id = ?", [id]))[0] ?? null;
@@ -43,6 +44,7 @@ inventoryRoutes.get("/", async (c) => {
     items: await load(c.env.DB, "WHERE i.status != 'archived' OR i.updated_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-30 days')"),
     wordpress: { ready: wpReady(c.env), postType: await soaPostType(c.env.DB) },
     soaLinks: await soaLinks(c.env.DB),
+    discounts: await loadDiscounts(c.env.DB),
     access: inventoryAccess(c.get("user")),
   });
 });
@@ -66,7 +68,7 @@ inventoryRoutes.post("/", canEdit, async (c) => {
   }
   const id = newId();
   await c.env.DB.prepare("INSERT INTO inventory (id, serial, lot, details, price_cents, condition) VALUES (?, ?, ?, ?, ?, ?)")
-    .bind(id, serial, lot, str(b.details, 2000) ?? "", price(b.price) ?? (b.condition === "used" ? null : retailPriceCents(serial)), b.condition === "used" ? "used" : "new").run();
+    .bind(id, serial, lot, str(b.details, 2000) ?? "", null, b.condition === "used" ? "used" : "new").run();
   return c.json(await one(c.env.DB, id), 201);
 });
 
@@ -80,7 +82,8 @@ inventoryRoutes.patch("/:id", canEdit, async (c) => {
   for (const [k, col, max] of [["details", "details", 2000], ["title", "title", 200], ["description", "description", 8000], ["soaUrl", "soa_url", 500]] as const) {
     const v = str(b[k], max); if (v !== undefined) set(col, v);
   }
-  const p = price(b.price); if (p !== undefined) set("price_cents", p);
+  if (b.priceAuto === true) { set("price_manual", 0); set("price_cents", null); }
+  else { const p = price(b.price); if (p !== undefined) { set("price_cents", p); set("price_manual", p === null ? 0 : 1); } }
   if (["none", "posted", "remove", "removed"].includes(b.soaStatus)) { set("soa_status", b.soaStatus); set("soa_error", ""); }
   if (b.condition === "new" || b.condition === "used") set("condition", b.condition);
   if (["none", "draft", "posted"].includes(b.fbStatus)) { set("fb_status", b.fbStatus); sets.push("fb_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"); }
@@ -203,14 +206,16 @@ inventoryRoutes.post("/:id/write", canEdit, async (c) => {
     if (!obj) continue;
     content.push({ type: "image", source: { type: "base64", media_type: p.content_type as "image/jpeg", data: toBase64(await obj.arrayBuffer()) } });
   }
-  const sp = salesPrices(row.serial, row.price_cents, row.condition === "used" ? "used" : "new");
+  const ep = effectivePrice(row, await loadDiscounts(c.env.DB));
+  const sp = salesPrices(row.serial, ep.cents, ep.condition);
   const dollars = (c: number) => `$${(c / 100).toLocaleString("en-US", { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
   const facts = [
     row.serial && `Serial: ${row.serial}`,
     salesSize(row.serial) && `Style and size (from the serial): ${salesSize(row.serial)}`,
     row.lot && `Lot: ${lotName(row.lot)}, AL`,
     `Condition: ${row.condition === "used" ? "used" : "new"}`,
-    row.price_cents !== null && `Cash price: ${dollars(row.price_cents)}`,
+    ep.sheet !== null && !row.price_manual && `Retail price: ${dollars(ep.sheet)}, ${ep.pct}% off`,
+    ep.cents !== null && `Cash price: ${dollars(ep.cents)}`,
     sp.downCents !== null && `Rent-to-own down payment: ${dollars(sp.downCents)}`,
     sp.monthlyCents !== null && `Rent-to-own monthly payment: ${dollars(sp.monthlyCents)}/month`,
     row.details && `Brett's notes: ${row.details}`,
@@ -253,9 +258,9 @@ inventoryRoutes.post("/import", canEdit, async (c) => {
     const url = str(o.url, 500) ?? "";
     if ((serial && have.some((h) => sameBuilding(h.serial, serial))) || (url && have.some((h) => h.soa_url && h.soa_url === url))) { skipped++; continue; }
     const id = newId();
-    await c.env.DB.prepare("INSERT INTO inventory (id, serial, lot, title, description, price_cents, soa_status, soa_url, condition) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    await c.env.DB.prepare("INSERT INTO inventory (id, serial, lot, title, description, price_cents, soa_status, soa_url, condition, price_manual) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
       .bind(id, serial, isInventoryLot(o.lot) ? o.lot : "", str(o.title, 200) ?? "", str(o.description, 8000) ?? "", price(o.price) ?? null, url ? "posted" : "none", url,
-        String(o.condition ?? "").toLowerCase() === "used" ? "used" : "new").run();
+        String(o.condition ?? "").toLowerCase() === "used" ? "used" : "new", price(o.price) != null ? 1 : 0).run();
     have.push({ serial, soa_url: url });
     added++;
     const urls = Array.isArray(o.photoUrls) ? o.photoUrls.filter((u): u is string => typeof u === "string" && /^https:\/\//.test(u)).slice(0, 20) : [];
@@ -337,18 +342,6 @@ inventoryRoutes.put("/soa-links", canEdit, async (c) => {
   return c.json({ links });
 });
 
-// Fill in the retail sheet cash price on new buildings that don't have a price yet.
-inventoryRoutes.post("/fill-sheet-prices", canEdit, async (c) => {
-  const { results } = await c.env.DB.prepare("SELECT id, serial FROM inventory WHERE status = 'available' AND condition = 'new' AND price_cents IS NULL").all<{ id: string; serial: string }>();
-  let filled = 0;
-  for (const r of results) {
-    const cents = retailPriceCents(r.serial);
-    if (cents === null) continue;
-    await c.env.DB.prepare("UPDATE inventory SET price_cents = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?").bind(cents, r.id).run();
-    filled++;
-  }
-  return c.json({ filled, left: results.length - filled });
-});
 
 // ---------- Serial tag pictures (private: never listing photos, never posted) ----------
 
@@ -503,4 +496,89 @@ inventoryRoutes.delete("/tags/:id", canEdit, async (c) => {
   await c.env.DB.prepare("DELETE FROM inventory_tags WHERE id = ?").bind(c.req.param("id")).run();
   await c.env.FILES.delete(t.r2_key).catch(() => {});
   return c.json({ ok: true });
+});
+
+// ---------- Discount boxes ----------
+
+inventoryRoutes.put("/discounts", canEdit, async (c) => {
+  const d = cleanDiscounts(await c.req.json().catch(() => ({})));
+  await c.env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('salesDiscounts', ?)").bind(JSON.stringify(d)).run();
+  return c.json(d);
+});
+
+// ---------- Find the serial in a building's pictures (the tag picture is then kept privately, not posted) ----------
+
+const FindSerialSchema = z.object({
+  serial: z.string().describe("The serial number exactly as printed on the tag, or empty if no tag is readable"),
+  confident: z.boolean().describe("true only if every character is clearly readable"),
+  tagPhoto: z.number().int().describe("Number of the photo that is a close-up of the serial tag (1-based), or 0 if none is"),
+});
+
+inventoryRoutes.post("/:id/find-serial", canEdit, async (c) => {
+  if (!c.env.ANTHROPIC_API_KEY) return c.json({ error: "Claude isn't set up on the site." }, 400);
+  const id = c.req.param("id");
+  const { results: photos } = await c.env.DB.prepare("SELECT id, r2_key, content_type FROM inventory_photos WHERE item_id = ? ORDER BY sort, created_at LIMIT 12").bind(id).all<{ id: string; r2_key: string; content_type: string }>();
+  const readable = photos.filter((p) => TAG_TYPES.includes(p.content_type));
+  if (!readable.length) return c.json({ serial: "", confident: false, note: "No pictures to read." });
+  const content: Anthropic.ContentBlockParam[] = [];
+  for (const [n, p] of readable.entries()) {
+    const obj = await c.env.FILES.get(p.r2_key);
+    if (!obj) continue;
+    content.push({ type: "text", text: `Photo ${n + 1}:` });
+    content.push({ type: "image", source: { type: "base64", media_type: p.content_type as "image/jpeg", data: toBase64(await obj.arrayBuffer()) } });
+  }
+  content.push({ type: "text", text: "These are pictures of one building. Find its serial tag and read the serial number. Say which photo is the close-up of the tag." });
+  let out: z.infer<typeof FindSerialSchema> | null = null;
+  try {
+    const client = new Anthropic({ apiKey: c.env.ANTHROPIC_API_KEY, maxRetries: 2, timeout: 90_000 });
+    const res = await client.messages.parse({
+      model: "claude-haiku-5-5",
+      max_tokens: 600,
+      system: SERIAL_SYSTEM,
+      output_config: { format: zodOutputFormat(FindSerialSchema) },
+      messages: [{ role: "user", content }],
+    });
+    out = res.parsed_output as z.infer<typeof FindSerialSchema> | null;
+  } catch (e) {
+    return c.json({ serial: "", confident: false, note: `Claude couldn't read it: ${e instanceof Error ? e.message : String(e)}` });
+  }
+  // The tag close-up comes out of the listing photos and is kept privately.
+  const tagPhoto = out && out.tagPhoto >= 1 ? readable[out.tagPhoto - 1] : undefined;
+  if (tagPhoto) {
+    await c.env.DB.batch([
+      c.env.DB.prepare("DELETE FROM inventory_photos WHERE id = ?").bind(tagPhoto.id),
+      c.env.DB.prepare("INSERT INTO inventory_tags (id, r2_key, content_type, serial, confident, item_id) VALUES (?, ?, ?, ?, ?, ?)")
+        .bind(newId(), tagPhoto.r2_key, tagPhoto.content_type, "", 0, id),
+    ]);
+  }
+  const serial = (out?.serial ?? "").trim().toUpperCase().replace(/\s+/g, "");
+  if (!/^[A-Z]+-\d+[A-Z]?-\d{3,4}/.test(serial)) return c.json({ serial: "", confident: false, note: "Couldn't find a readable serial tag in the pictures. Type it in.", item: await one(c.env.DB, id) });
+  const taken = await serialTaken(c.env.DB, serial, id);
+  if (taken) return c.json({ serial, confident: false, note: `${serial} is already on another building. Check it and type the right one.`, item: await one(c.env.DB, id) });
+  await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE inventory SET serial = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?").bind(serial, id),
+    c.env.DB.prepare("UPDATE inventory_tags SET serial = ?, confident = ? WHERE item_id = ?").bind(serial, out?.confident ? 1 : 0, id),
+  ]);
+  await checkItemAgainstTasks(c.env, id).catch((e) => console.error("inventory", e));
+  return c.json({ serial, confident: !!out?.confident, note: "", item: await one(c.env.DB, id) });
+});
+
+/** Delete every building on one lot (still on the lot, not sold) with its pictures. The page asks "are you sure" first. */
+inventoryRoutes.post("/delete-lot", canEdit, async (c) => {
+  const b = await c.req.json<{ lot?: unknown }>().catch(() => ({ lot: undefined }));
+  const lot = b.lot === "" ? "" : isInventoryLot(b.lot) ? b.lot : null;
+  if (lot === null) return c.json({ error: "Pick a lot." }, 400);
+  const { results: items } = await c.env.DB.prepare("SELECT id FROM inventory WHERE lot = ? AND status = 'available'").bind(lot).all<{ id: string }>();
+  for (const it of items) {
+    const { results } = await c.env.DB.prepare(
+      "SELECT r2_key FROM inventory_photos WHERE item_id = ? UNION ALL SELECT r2_key FROM inventory_tags WHERE item_id = ?",
+    ).bind(it.id, it.id).all<{ r2_key: string }>();
+    await c.env.DB.batch([
+      c.env.DB.prepare("DELETE FROM inventory_tags WHERE item_id = ?").bind(it.id),
+      c.env.DB.prepare("DELETE FROM inventory_photos WHERE item_id = ?").bind(it.id),
+      c.env.DB.prepare("DELETE FROM inventory WHERE id = ?").bind(it.id),
+    ]);
+    if (results.length) await c.env.FILES.delete(results.map((r) => r.r2_key)).catch(() => {});
+  }
+  return c.json({ deleted: items.length });
 });

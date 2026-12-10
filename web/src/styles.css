@@ -814,3 +814,12 @@ div:first-child > .cm-open .cm-row { border-top: 0; }
 .inv-tag { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .inv-tag img { width: 72px; height: 54px; object-fit: cover; border-radius: 6px; display: block; }
 @media (max-width: 640px) { .inv-tray-row { grid-template-columns: 1fr; } .inv-tray-row img { width: 100%; height: auto; max-height: 220px; } }
+
+.inv-disc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
+.inv-disc { display: grid; gap: 4px; font-size: 13px; }
+.inv-disc span { display: flex; align-items: center; gap: 4px; }
+.inv-disc input { width: 100%; }
+
+.inv-new-bldg { border: 1px solid var(--line); border-radius: 10px; padding: 10px; display: grid; gap: 8px; }
+.inv-pick { justify-self: start; cursor: pointer; }
+.inv-lot-tools { display: flex; justify-content: flex-end; margin: -4px 0 8px; }

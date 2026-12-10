@@ -24,8 +24,16 @@ export interface InventoryItem {
   /** Cash price from the sales price sheet (what goes on Sheds of Anniston). Not the hauling price. */
   priceCents: number | null;
   condition: "new" | "used";
-  /** Retail sheet cash price for this style/size when new (null if not on the sheet). */
+  /** Retail sheet price for this style/size (null if not on the sheet). */
   sheetCents: number | null;
+  /** Percent off the sheet for this building (new box, or its model year's box). */
+  discountPct: number;
+  /** Sheet price minus the discount. */
+  autoCents: number | null;
+  /** true when Brett typed the price instead of using the automatic one. */
+  priceManual: boolean;
+  /** Two-digit model year from the serial. */
+  modelYear: string | null;
   /** Facebook price: the down payment for the building's width. */
   downCents: number | null;
   /** Rent-to-own monthly: (cash + $300 new / $150 used) / 27. */

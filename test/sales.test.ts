@@ -36,7 +36,7 @@ describe("retail sheet", () => {
 import { matchesSearch, type InventoryItem } from "../shared/inventory";
 describe("inventory search", () => {
   const item = (o: Partial<InventoryItem>): InventoryItem => ({
-    id: "1", serial: "", size: "", lot: "hollis", details: "", priceCents: null, condition: "new", sheetCents: null, downCents: null, monthlyCents: null,
+    id: "1", serial: "", size: "", lot: "hollis", details: "", priceCents: null, condition: "new", sheetCents: null, discountPct: 0, autoCents: null, priceManual: false, modelYear: null, downCents: null, monthlyCents: null,
     title: "", description: "", status: "available", soaStatus: "none", soaUrl: "", soaError: "", fbStatus: "none", fbAt: null,
     deliveredAt: null, deliveredCustomer: null, photos: [], tag: null, createdAt: "", ...o,
   });
@@ -53,5 +53,24 @@ describe("inventory search", () => {
     expect(matchesSearch(r, "Hollis Crossroads", "repo piedmont")).toBe(false);
     expect(matchesSearch(r, "Hollis Crossroads", "no serial")).toBe(true);
     expect(matchesSearch(item({ serial: "ULB-1-1224-1" }), "Hollis", "no serial")).toBe(false);
+  });
+});
+
+import { autoPriceCents, DEFAULT_DISCOUNTS, discountPct, modelYear } from "../shared/sales";
+describe("lot discounts", () => {
+  it("reads the model year from the serial date", () => {
+    expect(modelYear("ULB-305353-1224-092126")).toBe("26");
+    expect(modelYear("USUTX-277345-1016-092725-AWR")).toBe("25");
+    expect(modelYear("UC-288842E-1240-031826")).toBe("26");
+    expect(modelYear("UUTX-96941-812100419")).toBe("19");
+  });
+  it("new 20%, used by year, older half off", () => {
+    expect(discountPct("ULB-1-1224-092126", "new", DEFAULT_DISCOUNTS)).toBe(20);
+    expect(discountPct("ULB-1-1224-092125", "used", DEFAULT_DISCOUNTS)).toBe(30);
+    expect(discountPct("ULB-1-1224-092124", "used", DEFAULT_DISCOUNTS)).toBe(35);
+    expect(discountPct("ULB-1-1224-092123", "used", DEFAULT_DISCOUNTS)).toBe(45);
+    expect(discountPct("ULB-1-1224-092122", "used", DEFAULT_DISCOUNTS)).toBe(50);
+    expect(discountPct("ULB-1-1224-092119", "used", DEFAULT_DISCOUNTS)).toBe(50);
+    expect(autoPriceCents(939500, 20)).toBe(751600);
   });
 });
