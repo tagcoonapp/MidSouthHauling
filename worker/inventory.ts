@@ -1,6 +1,6 @@
 // Lot inventory: buildings come in on INV hauls (with the driver's photos), go out when a job with their serial is
 // expensed, and come off shedsofanniston.com (WordPress) by themselves when that's connected.
-import { sameBuilding, sizeFromSerial, type InventoryItem } from "../shared/inventory";
+import { sameBuilding, sizeFromSerial, sizeFromTitle, type InventoryItem } from "../shared/inventory";
 import { retailPriceCents, salesSize } from "../shared/retailPrices";
 import { salesPrices } from "../shared/sales";
 import { newId } from "./auth";
@@ -17,7 +17,7 @@ export function toItem(r: ItemRow, photos: { id: string }[]): InventoryItem {
   const condition = r.condition === "used" ? "used" : "new";
   const sp = salesPrices(r.serial, r.price_cents, condition);
   return {
-    id: r.id, serial: r.serial, size: salesSize(r.serial) || sizeFromSerial(r.serial), lot: r.lot, details: r.details, priceCents: r.price_cents,
+    id: r.id, serial: r.serial, size: salesSize(r.serial) || sizeFromSerial(r.serial) || sizeFromTitle(r.title), lot: r.lot, details: r.details, priceCents: r.price_cents,
     condition, sheetCents: retailPriceCents(r.serial), downCents: sp.downCents, monthlyCents: sp.monthlyCents,
     title: r.title, description: r.description, status: r.status, soaStatus: r.soa_status, soaUrl: r.soa_url, soaError: r.soa_error,
     fbStatus: r.fb_status, fbAt: r.fb_at, deliveredAt: r.delivered_at, deliveredCustomer: r.delivered_customer ?? null,
@@ -195,4 +195,17 @@ export async function retryTakeDowns(env: Env): Promise<void> {
   if (!wpReady(env)) return;
   const { results } = await env.DB.prepare("SELECT id FROM inventory WHERE soa_status = 'remove'").all<{ id: string }>();
   for (const r of results) await takeDownSoa(env, r.id).catch(() => {});
+}
+
+/** A serial was just filled in on a building: if an open task already has that serial, the building is sold. */
+export async function checkItemAgainstTasks(env: Env, itemId: string): Promise<void> {
+  const item = await env.DB.prepare("SELECT * FROM inventory WHERE id = ?").bind(itemId).first<ItemRow>();
+  if (!item || item.status !== "available" || !item.serial.trim()) return;
+  const { results } = await env.DB.prepare(
+    `SELECT id, job_type, serial, stage FROM jobs WHERE serial IS NOT NULL AND serial != ''
+       AND created_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-120 days') ORDER BY created_at DESC`,
+  ).all<{ id: string; job_type: string; serial: string; stage: string }>();
+  const job = results.find((j) => takesBuildingOut(j.job_type) && sameBuilding(j.serial, item.serial));
+  if (!job) return;
+  await markGone(env, item, job.id, job.stage === "submitted" || job.stage === "approved" ? "delivered" : "sold");
 }

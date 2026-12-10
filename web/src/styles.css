@@ -801,3 +801,8 @@ div:first-child > .cm-open .cm-row { border-top: 0; }
 .inv-calc { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; grid-column: 1 / -1; background: #f8f9fb; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
 .inv-calc > div { display: grid; gap: 2px; }
 @media (max-width: 640px) { .inv-calc { grid-template-columns: 1fr; } }
+
+.inv-lot-btn { all: unset; cursor: pointer; display: inline-flex; gap: 6px; align-items: baseline; font: inherit; }
+.inv-caret { display: inline-block; width: 14px; color: var(--muted, #667085); }
+.inv-scan { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.mt-xs { margin-top: 6px; }

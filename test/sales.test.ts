@@ -32,3 +32,26 @@ describe("retail sheet", () => {
     expect(serialStyleSize("USUTX-239437E-1232-1")).toEqual({ code: "USUTX", size: "12x32" });
   });
 });
+
+import { matchesSearch, type InventoryItem } from "../shared/inventory";
+describe("inventory search", () => {
+  const item = (o: Partial<InventoryItem>): InventoryItem => ({
+    id: "1", serial: "", size: "", lot: "hollis", details: "", priceCents: null, condition: "new", sheetCents: null, downCents: null, monthlyCents: null,
+    title: "", description: "", status: "available", soaStatus: "none", soaUrl: "", soaError: "", fbStatus: "none", fbAt: null,
+    deliveredAt: null, deliveredCustomer: null, photos: [], createdAt: "", ...o,
+  });
+  it("finds sizes however they're written, without 10x16 matching 10x160 or 110x16", () => {
+    const a = item({ title: "New Red 10×16 Utility Shed" });
+    expect(matchesSearch(a, "Hollis", "10x16")).toBe(true);
+    expect(matchesSearch(a, "Hollis", "10 x 16")).toBe(true);
+    expect(matchesSearch(item({ title: "12×16 Cabin" }), "Hollis", "2x16")).toBe(false);
+    expect(matchesSearch(item({ size: "Lofted Barn 10x16" }), "Hollis", "10x16")).toBe(true);
+  });
+  it("matches every word: repo, used, lot, no serial", () => {
+    const r = item({ details: "Repo from Bob", condition: "used", title: "12×32 Cabin" });
+    expect(matchesSearch(r, "Hollis Crossroads", "repo 12x32 hollis")).toBe(true);
+    expect(matchesSearch(r, "Hollis Crossroads", "repo piedmont")).toBe(false);
+    expect(matchesSearch(r, "Hollis Crossroads", "no serial")).toBe(true);
+    expect(matchesSearch(item({ serial: "ULB-1-1224-1" }), "Hollis", "no serial")).toBe(false);
+  });
+});

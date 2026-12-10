@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Me } from "../../../shared/domain";
-import { INVENTORY_LOTS, lotName, needsPost, needsRelist, needsRemove, needsUpdate, RELIST_DAYS, soaImportPrompt, soaLinksPrompt, updatePrompt, type InventoryItem } from "../../../shared/inventory";
+import { INVENTORY_LOTS, lotName, matchesSearch, needsPost, needsRelist, needsRemove, needsUpdate, RELIST_DAYS, soaImportPrompt, soaLinksPrompt, updatePrompt, type InventoryItem } from "../../../shared/inventory";
 import { api } from "../api";
 import { ErrorText, Modal } from "../components/bits";
 import { fmtDateTime } from "../util";
@@ -77,6 +77,16 @@ export function InventoryPage({ me, mobile = false }: { me: Me; mobile?: boolean
   const [copied, setCopied] = useState("");
   const edit = q.data?.access === "edit";
   const items = q.data?.items ?? [];
+  const needSerial = items.filter((i) => i.status === "available" && !i.serial).length;
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => {
+    try { return new Set(JSON.parse(localStorage.getItem("inv-collapsed") ?? "[]") as string[]); } catch { return new Set(); }
+  });
+  const toggle = (k: string) => {
+    const next = new Set(collapsed);
+    if (next.has(k)) next.delete(k); else next.add(k);
+    setCollapsed(next);
+    try { localStorage.setItem("inv-collapsed", JSON.stringify([...next])); } catch { /* private mode */ }
+  };
   const missingPrice = items.filter((i) => i.status === "available" && i.condition === "new" && i.priceCents === null && i.sheetCents !== null).length;
   const counts = {
     lots: items.filter((i) => i.status === "available").length,
@@ -84,10 +94,9 @@ export function InventoryPage({ me, mobile = false }: { me: Me; mobile?: boolean
     delivered: items.filter((i) => i.status !== "available").length,
   };
   const list = useMemo(() => {
-    const s = search.trim().toLowerCase();
     return items
       .filter((i) => (view === "lots" ? i.status === "available" : view === "update" ? needsUpdate(i) : i.status !== "available"))
-      .filter((i) => !s || [i.serial, i.title, i.size, lotName(i.lot), i.details, i.condition].some((t) => t.toLowerCase().includes(s)));
+      .filter((i) => matchesSearch(i, lotName(i.lot), search));
   }, [items, view, search]);
   const groups = useMemo(() => {
     if (view === "update") {
@@ -139,7 +148,10 @@ export function InventoryPage({ me, mobile = false }: { me: Me; mobile?: boolean
         {([["lots", "On the lots"], ["update", "To update"], ["delivered", "Sold & delivered"]] as const).map(([k, l]) => (
           (k === "lots" || edit) && <button key={k} className={`driver-filter${view === k ? " on" : ""}${k === "update" && counts.update ? " alert" : ""}`} onClick={() => setView(k)}>{l} ({counts[k]})</button>
         ))}
-        <input className="inv-search" type="search" placeholder="Search serial, size, lot…" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <input className="inv-search" type="search" placeholder="Search: 10x16, used, repo, cabin, Hollis, serial…" value={search} onChange={(e) => setSearch(e.target.value)} />
+        {needSerial > 0 && view === "lots" && (
+          <button className={`driver-filter${search === "no serial" ? " on" : ""}`} onClick={() => setSearch(search === "no serial" ? "" : "no serial")}>Needs serial ({needSerial})</button>
+        )}
       </div>
 
       <ErrorText error={q.error} />
@@ -151,10 +163,16 @@ export function InventoryPage({ me, mobile = false }: { me: Me; mobile?: boolean
       )}
       {groups.map(([lot, rows]) => (
         <section key={lot} className="inv-group">
-          <h2 className="inv-lot">{lot} <span className="muted">({rows.length})</span></h2>
-          <div className="inv-list">
-            {rows.map((i) => <ItemCard key={i.id} item={i} edit={edit} wpReady={!!q.data?.wordpress.ready} />)}
-          </div>
+          <h2 className="inv-lot">
+            <button className="inv-lot-btn" onClick={() => toggle(lot)} aria-expanded={!collapsed.has(lot) || !!search.trim()}>
+              <span className="inv-caret">{collapsed.has(lot) && !search.trim() ? "▸" : "▾"}</span> {lot} <span className="muted">({rows.length})</span>
+            </button>
+          </h2>
+          {(!collapsed.has(lot) || !!search.trim()) && (
+            <div className="inv-list">
+              {rows.map((i) => <ItemCard key={i.id} item={i} edit={edit} wpReady={!!q.data?.wordpress.ready} />)}
+            </div>
+          )}
         </section>
       ))}
       {adding && <AddBuilding onClose={() => setAdding(false)} />}
@@ -204,6 +222,7 @@ function ItemCard({ item: i, edit, wpReady }: { item: InventoryItem; edit: boole
       </button>
       <div className="inv-copy">
         {i.serial && <button className="btn small" onClick={() => copy(i.serial).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); })}>{copied ? "✓ Copied" : "Copy serial"}</button>}
+        {!i.serial && edit && <ScanSerial itemId={i.id} />}
         {i.soaUrl && i.status === "available" && <LinkButton url={i.soaUrl} title={i.title || `${i.size} building`} />}
       </div>
       {open && <ItemDetail item={i} edit={edit} wpReady={wpReady} />}
@@ -270,7 +289,10 @@ function ItemDetail({ item: i, edit, wpReady }: { item: InventoryItem; edit: boo
       </div>
 
       <div className="form grid2 mt">
-        {field("serial", "Serial #")}
+        <div>
+          {field("serial", "Serial #")}
+          {edit && <div className="mt-xs"><ScanSerial itemId={i.id} label={i.serial ? "📷 Rescan serial tag" : "📷 Scan serial tag"} /></div>}
+        </div>
         <label>Lot
           <select value={i.lot} disabled={!edit} onChange={(e) => patch.mutate({ lot: e.target.value })}>
             <option value="">Pick a lot</option>
@@ -468,4 +490,29 @@ function FillPrices({ count }: { count: number }) {
   const qc = useQueryClient();
   const fill = useMutation({ mutationFn: () => api.post<{ filled: number }>("/inventory/fill-sheet-prices"), onSuccess: () => qc.invalidateQueries({ queryKey: ["inventory"] }) });
   return <button className="btn small" disabled={fill.isPending} onClick={() => fill.mutate()}>💲 Fill {count} missing price{count === 1 ? "" : "s"} from the retail sheet</button>;
+}
+
+/** Take a picture of the serial tag; Claude reads it and saves it on the building. */
+function ScanSerial({ itemId, label = "📷 Scan serial tag" }: { itemId: string; label?: string }) {
+  const qc = useQueryClient();
+  const file = useRef<HTMLInputElement>(null);
+  const scan = useMutation({
+    mutationFn: async (f: File) => {
+      const fd = new FormData();
+      fd.append("photo", f);
+      const res = await fetch(`/api/inventory/${itemId}/scan-serial`, { method: "POST", body: fd, credentials: "same-origin" });
+      const body = (await res.json().catch(() => ({}))) as { error?: string; serial?: string; confident?: boolean };
+      if (!res.ok) throw new Error(body.error ?? "Couldn't read it.");
+      return body;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["inventory"] }),
+  });
+  return (
+    <span className="inv-scan" onClick={(e) => e.stopPropagation()}>
+      <button className="btn small pri" disabled={scan.isPending} onClick={() => file.current?.click()}>{scan.isPending ? "Reading…" : label}</button>
+      <input ref={file} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) scan.mutate(f); e.target.value = ""; }} />
+      {scan.data?.serial && <span className="small ok-text">Saved {scan.data.serial}{scan.data.confident ? "" : ". Check it, it was hard to read"}</span>}
+      {scan.error && <span className="small err-inline">{(scan.error as Error).message}</span>}
+    </span>
+  );
 }

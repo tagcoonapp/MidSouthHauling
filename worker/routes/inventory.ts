@@ -8,7 +8,7 @@ import { retailPriceCents, salesSize } from "../../shared/retailPrices";
 import { salesPrices } from "../../shared/sales";
 import { newId } from "../auth";
 import type { AppEnv } from "../env";
-import { soaPostType, takeDownSoa, toItem, wpFetch, wpReady, type ItemRow } from "../inventory";
+import { checkItemAgainstTasks, soaPostType, takeDownSoa, toItem, wpFetch, wpReady, type ItemRow } from "../inventory";
 
 export const inventoryRoutes = new Hono<AppEnv>();
 const canSee: MiddlewareHandler<AppEnv> = async (c, next) => {
@@ -85,6 +85,7 @@ inventoryRoutes.patch("/:id", canEdit, async (c) => {
   if (!sets.length) return c.json({ error: "Nothing to change." }, 400);
   sets.push("updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')");
   await c.env.DB.prepare(`UPDATE inventory SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, c.req.param("id")).run();
+  if (serial) await checkItemAgainstTasks(c.env, c.req.param("id")).catch((e) => console.error("inventory", e));
   const item = await one(c.env.DB, c.req.param("id"));
   return item ? c.json(item) : c.json({ error: "Not found." }, 404);
 });
@@ -338,4 +339,51 @@ inventoryRoutes.post("/fill-sheet-prices", canEdit, async (c) => {
     filled++;
   }
   return c.json({ filled, left: results.length - filled });
+});
+
+// ---------- Read the serial off a photo of the building's serial tag ----------
+
+const SerialSchema = z.object({
+  serial: z.string().describe("The serial number exactly as printed, e.g. ULB-305353-1224-092126. Empty if you can't read it."),
+  confident: z.boolean().describe("true only if every character is clearly readable"),
+});
+const SERIAL_SYSTEM = `You read serial numbers off Premier Portable Buildings serial tags / stickers / stamped plates.
+A serial looks like STYLE-NUMBER-SIZE-DATE with optional suffixes, for example ULB-305353-1224-092126, UC-288842E-1240-031826,
+USUTX-277345-1016-092725-AWR. STYLE is letters (ULB, ULBC, UCLC, USLB, USLBC, UC, UCC, UPC, UG, UPG, UPLG, UUTX, USUTX, UPCS, UPGS, M…),
+SIZE is width+length (816 = 8x16, 1224 = 12x24), DATE is MMDDYY. Copy it exactly as printed, letters uppercase, with dashes.
+Don't guess characters you can't see: leave serial empty or set confident false.`;
+
+inventoryRoutes.post("/:id/scan-serial", canEdit, async (c) => {
+  if (!c.env.ANTHROPIC_API_KEY) return c.json({ error: "Claude isn't set up on the site." }, 400);
+  const id = c.req.param("id");
+  if (!(await c.env.DB.prepare("SELECT id FROM inventory WHERE id = ?").bind(id).first())) return c.json({ error: "Not found." }, 404);
+  const form = await c.req.formData();
+  const f = form.get("photo");
+  if (!f || typeof f === "string") return c.json({ error: "Take a picture of the serial tag." }, 400);
+  if (!["image/jpeg", "image/png", "image/webp"].includes(f.type)) return c.json({ error: "Use a JPG or PNG picture (on iPhone, Settings > Camera > Formats > Most Compatible)." }, 400);
+  if (f.size > 15 * 1024 * 1024) return c.json({ error: "That picture is over 15 MB." }, 400);
+  try {
+    const client = new Anthropic({ apiKey: c.env.ANTHROPIC_API_KEY, maxRetries: 2, timeout: 60_000 });
+    const res = await client.messages.parse({
+      model: "claude-haiku-5-5",
+      max_tokens: 500,
+      system: SERIAL_SYSTEM,
+      output_config: { format: zodOutputFormat(SerialSchema) },
+      messages: [{ role: "user", content: [
+        { type: "image", source: { type: "base64", media_type: f.type as "image/jpeg", data: toBase64(await f.arrayBuffer()) } },
+        { type: "text", text: "Read the serial number." },
+      ] }],
+    });
+    const out = res.parsed_output as z.infer<typeof SerialSchema> | null;
+    const serial = (out?.serial ?? "").trim().toUpperCase().replace(/\s+/g, "");
+    if (!serial || !/^[A-Z]+-\d+[A-Z]?-\d{3,4}/.test(serial)) return c.json({ error: "Couldn't read a serial in that picture. Try closer, straight on, without glare." }, 422);
+    const { results: others } = await c.env.DB.prepare("SELECT id, serial FROM inventory WHERE id != ? AND serial != '' AND status IN ('available', 'sold')").bind(id).all<{ id: string; serial: string }>();
+    if (others.some((o) => sameBuilding(o.serial, serial))) return c.json({ error: `${serial} is already on another building in inventory.`, serial }, 409);
+    // Saved straight away; it's shown big so Brett can check it and fix a character if needed.
+    await c.env.DB.prepare("UPDATE inventory SET serial = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?").bind(serial, id).run();
+    await checkItemAgainstTasks(c.env, id).catch((e) => console.error("inventory", e));
+    return c.json({ serial, confident: !!out?.confident, item: await one(c.env.DB, id) });
+  } catch (e) {
+    return c.json({ error: `Claude couldn't read it: ${e instanceof Error ? e.message : String(e)}` }, 502);
+  }
 });

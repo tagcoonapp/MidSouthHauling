@@ -147,3 +147,25 @@ The site can filter the buildings by lot, by building style/type, and by other t
    Add one row per link: a short label (like "Glencoe lot" or "Lofted barns") and the link. Keep any links already there. Click Save.
 4. Tell me which links you added and any filters you couldn't get a link for.`;
 }
+
+/** "10x16" from a listing title like "New Red 10×16 Utility Shed" (for buildings that don't have a serial yet). */
+export function sizeFromTitle(title: string): string {
+  const m = title.match(/\b(\d{1,2})\s*[x×X]\s*(\d{1,2})\b/);
+  return m ? `${Number(m[1])}x${Number(m[2])}` : "";
+}
+
+/** Everything a search box should match: serial, size (10x16), style, lot, new/used, repo, notes, title. */
+export function searchText(i: InventoryItem, lotLabel: string): string {
+  const repo = /\brepo\b/i.test(i.details) ? "repo" : "";
+  return [i.serial, i.size, sizeFromTitle(i.title), i.title, lotLabel, i.lot, i.details, i.condition, repo, i.serial ? "" : "no serial needs serial",
+    i.status === "sold" ? "sold" : "", i.photos.length ? "" : "no photos"]
+    .join(" ").toLowerCase().replace(/(\d)\s*[x×]\s*(\d)/g, "$1x$2");
+}
+
+/** Every word in the search must match (so "10x16 used hollis" narrows down). */
+export function matchesSearch(i: InventoryItem, lotLabel: string, query: string): boolean {
+  const words = query.toLowerCase().replace(/(\d)\s*[x×]\s*(\d)/g, "$1x$2").split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const hay = searchText(i, lotLabel);
+  return words.every((w) => (/^\d+x\d+$/.test(w) ? new RegExp(`(^|[^\\d])${w}($|[^\\d])`).test(hay) : hay.includes(w)));
+}
