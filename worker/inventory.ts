@@ -21,7 +21,7 @@ export function toItem(r: ItemRow, photos: { id: string }[]): InventoryItem {
     condition, sheetCents: retailPriceCents(r.serial), downCents: sp.downCents, monthlyCents: sp.monthlyCents,
     title: r.title, description: r.description, status: r.status, soaStatus: r.soa_status, soaUrl: r.soa_url, soaError: r.soa_error,
     fbStatus: r.fb_status, fbAt: r.fb_at, deliveredAt: r.delivered_at, deliveredCustomer: r.delivered_customer ?? null,
-    photos: photos.map((p) => ({ id: p.id, url: `/api/inventory/photos/${p.id}` })), createdAt: r.created_at,
+    photos: photos.map((p) => ({ id: p.id, url: `/api/inventory/photos/${p.id}` })), tag: null, createdAt: r.created_at,
   };
 }
 

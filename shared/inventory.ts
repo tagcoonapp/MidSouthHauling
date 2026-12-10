@@ -43,6 +43,8 @@ export interface InventoryItem {
   deliveredAt: string | null;
   deliveredCustomer: string | null;
   photos: { id: string; url: string }[];
+  /** Private picture of the serial tag (never posted). */
+  tag: { id: string; url: string } | null;
   createdAt: string;
 }
 

@@ -38,7 +38,7 @@ describe("inventory search", () => {
   const item = (o: Partial<InventoryItem>): InventoryItem => ({
     id: "1", serial: "", size: "", lot: "hollis", details: "", priceCents: null, condition: "new", sheetCents: null, downCents: null, monthlyCents: null,
     title: "", description: "", status: "available", soaStatus: "none", soaUrl: "", soaError: "", fbStatus: "none", fbAt: null,
-    deliveredAt: null, deliveredCustomer: null, photos: [], createdAt: "", ...o,
+    deliveredAt: null, deliveredCustomer: null, photos: [], tag: null, createdAt: "", ...o,
   });
   it("finds sizes however they're written, without 10x16 matching 10x160 or 110x16", () => {
     const a = item({ title: "New Red 10×16 Utility Shed" });

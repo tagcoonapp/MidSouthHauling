@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Me } from "../../../shared/domain";
-import { INVENTORY_LOTS, lotName, matchesSearch, needsPost, needsRelist, needsRemove, needsUpdate, RELIST_DAYS, soaImportPrompt, soaLinksPrompt, updatePrompt, type InventoryItem } from "../../../shared/inventory";
+import { INVENTORY_LOTS, lotName, matchesSearch, sizeFromTitle, needsPost, needsRelist, needsRemove, needsUpdate, RELIST_DAYS, soaImportPrompt, soaLinksPrompt, updatePrompt, type InventoryItem } from "../../../shared/inventory";
 import { api } from "../api";
 import { ErrorText, Modal } from "../components/bits";
 import { fmtDateTime } from "../util";
@@ -87,6 +87,7 @@ export function InventoryPage({ me, mobile = false }: { me: Me; mobile?: boolean
     setCollapsed(next);
     try { localStorage.setItem("inv-collapsed", JSON.stringify([...next])); } catch { /* private mode */ }
   };
+  const lotKey = (label: string) => (label === "No lot picked" ? "" : INVENTORY_LOTS.find((l) => l.name === label)?.key ?? null);
   const missingPrice = items.filter((i) => i.status === "available" && i.condition === "new" && i.priceCents === null && i.sheetCents !== null).length;
   const counts = {
     lots: items.filter((i) => i.status === "available").length,
@@ -142,6 +143,7 @@ export function InventoryPage({ me, mobile = false }: { me: Me; mobile?: boolean
         </div>
       )}
 
+      {edit && <TagTray items={items} />}
       {q.data && (edit || q.data.soaLinks.length > 0) && <SoaLinksBox links={q.data.soaLinks} edit={edit} />}
 
       <div className="row-wrap inv-views">
@@ -168,6 +170,7 @@ export function InventoryPage({ me, mobile = false }: { me: Me; mobile?: boolean
               <span className="inv-caret">{collapsed.has(lot) && !search.trim() ? "▸" : "▾"}</span> {lot} <span className="muted">({rows.length})</span>
             </button>
           </h2>
+          {edit && view === "lots" && lotKey(lot) !== null && <UploadTags lot={lotKey(lot)!} label={lot} />}
           {(!collapsed.has(lot) || !!search.trim()) && (
             <div className="inv-list">
               {rows.map((i) => <ItemCard key={i.id} item={i} edit={edit} wpReady={!!q.data?.wordpress.ready} />)}
@@ -238,6 +241,10 @@ function ItemDetail({ item: i, edit, wpReady }: { item: InventoryItem; edit: boo
   const takeDown = useMutation({ mutationFn: () => api.post<{ result: string }>(`/inventory/${i.id}/take-down`), onSuccess: refresh });
   const del = useMutation({ mutationFn: () => api.del(`/inventory/${i.id}`), onSuccess: refresh });
   const delPhoto = useMutation({ mutationFn: (pid: string) => api.del(`/inventory/photos/${pid}`), onSuccess: refresh });
+  const untag = useMutation({
+    mutationFn: (tagId: string) => api.patch(`/inventory/tags/${tagId}`, { itemId: null }),
+    onSuccess: () => { refresh(); qc.invalidateQueries({ queryKey: ["inventory-tags"] }); },
+  });
   const cover = useMutation({ mutationFn: (pid: string) => api.post(`/inventory/photos/${pid}/cover`), onSuccess: refresh });
   const file = useRef<HTMLInputElement>(null);
   const replaceFile = useRef<HTMLInputElement>(null);
@@ -291,6 +298,13 @@ function ItemDetail({ item: i, edit, wpReady }: { item: InventoryItem; edit: boo
       <div className="form grid2 mt">
         <div>
           {field("serial", "Serial #")}
+          {i.tag && (
+            <div className="inv-tag mt-xs">
+              <a href={i.tag.url} target="_blank" rel="noreferrer"><img src={i.tag.url} alt="Serial tag" loading="lazy" /></a>
+              <span className="small muted">Serial tag picture (private, never posted)</span>
+              {edit && <button className="btn small" onClick={() => { if (confirm("Take this serial off this building and put the tag picture back in Serial tags to sort?")) untag.mutate(i.tag!.id); }}>Not this building</button>}
+            </div>
+          )}
           {edit && <div className="mt-xs"><ScanSerial itemId={i.id} label={i.serial ? "📷 Rescan serial tag" : "📷 Scan serial tag"} /></div>}
         </div>
         <label>Lot
@@ -500,12 +514,14 @@ function ScanSerial({ itemId, label = "📷 Scan serial tag" }: { itemId: string
     mutationFn: async (f: File) => {
       const fd = new FormData();
       fd.append("photo", f);
-      const res = await fetch(`/api/inventory/${itemId}/scan-serial`, { method: "POST", body: fd, credentials: "same-origin" });
-      const body = (await res.json().catch(() => ({}))) as { error?: string; serial?: string; confident?: boolean };
+      fd.append("itemId", itemId);
+      const res = await fetch(`/api/inventory/tags`, { method: "POST", body: fd, credentials: "same-origin" });
+      const body = (await res.json().catch(() => ({}))) as { error?: string; note?: string; tag?: TagData; assignedTo?: string | null };
       if (!res.ok) throw new Error(body.error ?? "Couldn't read it.");
-      return body;
+      if (!body.assignedTo) throw new Error(body.note || body.tag?.error || "Couldn't read it. It's saved in Serial tags to sort.");
+      return { serial: body.tag!.serial, confident: body.tag!.confident };
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["inventory"] }),
+    onSettled: () => { qc.invalidateQueries({ queryKey: ["inventory"] }); qc.invalidateQueries({ queryKey: ["inventory-tags"] }); },
   });
   return (
     <span className="inv-scan" onClick={(e) => e.stopPropagation()}>
@@ -514,5 +530,96 @@ function ScanSerial({ itemId, label = "📷 Scan serial tag" }: { itemId: string
       {scan.data?.serial && <span className="small ok-text">Saved {scan.data.serial}{scan.data.confident ? "" : ". Check it, it was hard to read"}</span>}
       {scan.error && <span className="small err-inline">{(scan.error as Error).message}</span>}
     </span>
+  );
+}
+
+interface TagData { id: string; serial: string; confident: boolean; lot: string; itemId: string | null; error: string; photoUrl: string; createdAt: string }
+
+/** Pick all the serial tag pictures for a lot at once; each is read and put on the matching building. */
+function UploadTags({ lot, label }: { lot: string; label: string }) {
+  const qc = useQueryClient();
+  const file = useRef<HTMLInputElement>(null);
+  const [progress, setProgress] = useState<{ done: number; total: number; matched: number; tray: number } | null>(null);
+  const run = async (files: File[]) => {
+    const p = { done: 0, total: files.length, matched: 0, tray: 0 };
+    setProgress({ ...p });
+    for (const f of files) {
+      const fd = new FormData();
+      fd.append("photo", f);
+      fd.append("lot", lot);
+      try {
+        const res = await fetch("/api/inventory/tags", { method: "POST", body: fd, credentials: "same-origin" });
+        const body = (await res.json().catch(() => ({}))) as { assignedTo?: string | null };
+        if (res.ok && body.assignedTo) p.matched++; else p.tray++;
+      } catch { p.tray++; }
+      p.done++;
+      setProgress({ ...p });
+    }
+    qc.invalidateQueries({ queryKey: ["inventory"] });
+    qc.invalidateQueries({ queryKey: ["inventory-tags"] });
+  };
+  const busy = progress !== null && progress.done < progress.total;
+  return (
+    <div className="inv-upload-tags">
+      <button className="btn small" disabled={busy} onClick={() => file.current?.click()}>📷 Upload serial tags{lot ? ` for ${label}` : ""}</button>
+      <input ref={file} type="file" accept="image/*" multiple hidden onChange={(e) => { const fs = Array.from(e.target.files ?? []); if (fs.length) void run(fs); e.target.value = ""; }} />
+      {progress && (
+        <span className="small">
+          {busy ? `Reading ${progress.done + 1} of ${progress.total}…` : `Done: ${progress.matched} put on buildings`}
+          {progress.tray ? `, ${progress.tray} waiting in Serial tags to sort` : ""}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** Tag pictures that couldn't be matched to one building: pick which building each belongs to. */
+function TagTray({ items }: { items: InventoryItem[] }) {
+  const q = useQuery({ queryKey: ["inventory-tags"], queryFn: () => api.get<{ tags: TagData[] }>("/inventory/tags") });
+  const tags = q.data?.tags ?? [];
+  if (!tags.length) return null;
+  return (
+    <div className="card inv-tray">
+      <b>Serial tags to sort ({tags.length})</b>
+      <div className="small muted">These didn't match exactly one building. Check the serial, then pick the building. The pictures stay private.</div>
+      {tags.map((t) => <TrayTag key={t.id} tag={t} items={items} />)}
+    </div>
+  );
+}
+
+function TrayTag({ tag, items }: { tag: TagData; items: InventoryItem[] }) {
+  const qc = useQueryClient();
+  const [serial, setSerial] = useState(tag.serial);
+  const size = (serial.match(/-(\d{3,4})(?:-|$)/)?.[1] ?? "");
+  const sizeKey = size ? (size.length === 4 ? `${Number(size.slice(0, 2))}x${Number(size.slice(2))}` : `${size[0]}x${Number(size.slice(1))}`) : "";
+  const open = items.filter((i) => i.status === "available" && !i.serial);
+  const sameSize = (i: InventoryItem) => !!sizeKey && (sizeFromTitle(i.title) === sizeKey || i.size.endsWith(sizeKey));
+  const ranked = [...open].sort((a, b) => Number(sameSize(b)) - Number(sameSize(a)) || Number(b.lot === tag.lot) - Number(a.lot === tag.lot));
+  const [pick, setPick] = useState("");
+  const done = () => { qc.invalidateQueries({ queryKey: ["inventory-tags"] }); qc.invalidateQueries({ queryKey: ["inventory"] }); };
+  const assign = useMutation({ mutationFn: () => api.patch(`/inventory/tags/${tag.id}`, { itemId: pick, serial }), onSuccess: done });
+  const del = useMutation({ mutationFn: () => api.del(`/inventory/tags/${tag.id}`), onSuccess: done });
+  return (
+    <div className="inv-tray-row">
+      <a href={tag.photoUrl} target="_blank" rel="noreferrer"><img src={tag.photoUrl} alt="Serial tag" loading="lazy" /></a>
+      <div className="form">
+        <label>Serial{!tag.confident && tag.serial ? " (hard to read, check it)" : ""}
+          <input value={serial} onChange={(e) => setSerial(e.target.value.toUpperCase())} placeholder={tag.error || "Type it from the picture"} autoCapitalize="characters" spellCheck={false} />
+        </label>
+        <label>Which building?
+          <select value={pick} onChange={(e) => setPick(e.target.value)}>
+            <option value="">Pick a building with no serial</option>
+            {ranked.map((i) => (
+              <option key={i.id} value={i.id}>{sameSize(i) ? "★ " : ""}{lotName(i.lot) || "No lot"} · {i.title || i.size || "Untitled"}</option>
+            ))}
+          </select>
+        </label>
+        <div className="row-wrap" style={{ gap: 6 }}>
+          <button className="btn small pri" disabled={!pick || !serial || assign.isPending} onClick={() => assign.mutate()}>Put on building</button>
+          <button className="btn small danger" onClick={() => { if (confirm("Delete this tag picture?")) del.mutate(); }}>Delete</button>
+        </div>
+        <ErrorText error={assign.error || del.error} />
+      </div>
+    </div>
   );
 }

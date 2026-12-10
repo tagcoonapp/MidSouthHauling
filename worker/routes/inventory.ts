@@ -3,8 +3,8 @@ import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { inventoryAccess } from "../../shared/domain";
-import { isInventoryLot, lotName, sameBuilding } from "../../shared/inventory";
-import { retailPriceCents, salesSize } from "../../shared/retailPrices";
+import { isInventoryLot, lotName, sameBuilding, sizeFromTitle } from "../../shared/inventory";
+import { RETAIL_NAMES, retailPriceCents, salesSize, serialStyleSize } from "../../shared/retailPrices";
 import { salesPrices } from "../../shared/sales";
 import { newId } from "../auth";
 import type { AppEnv } from "../env";
@@ -28,7 +28,13 @@ async function load(db: D1Database, where = "", binds: unknown[] = []) {
   const { results: photos } = await db.prepare(
     `SELECT id, item_id FROM inventory_photos WHERE item_id IN (${results.map(() => "?").join(",")}) ORDER BY sort, created_at`,
   ).bind(...results.map((r) => r.id)).all<{ id: string; item_id: string }>();
-  return results.map((r) => toItem(r, photos.filter((p) => p.item_id === r.id)));
+  const { results: tags } = await db.prepare(
+    `SELECT id, item_id FROM inventory_tags WHERE item_id IN (${results.map(() => "?").join(",")}) ORDER BY created_at DESC`,
+  ).bind(...results.map((r) => r.id)).all<{ id: string; item_id: string }>();
+  return results.map((r) => {
+    const t = tags.find((x) => x.item_id === r.id);
+    return { ...toItem(r, photos.filter((p) => p.item_id === r.id)), tag: t ? { id: t.id, url: `/api/inventory/tags/${t.id}/photo` } : null };
+  });
 }
 const one = async (db: D1Database, id: string) => (await load(db, "WHERE i.id = ?", [id]))[0] ?? null;
 
@@ -91,7 +97,10 @@ inventoryRoutes.patch("/:id", canEdit, async (c) => {
 });
 
 inventoryRoutes.delete("/:id", canEdit, async (c) => {
-  const { results } = await c.env.DB.prepare("SELECT r2_key FROM inventory_photos WHERE item_id = ?").bind(c.req.param("id")).all<{ r2_key: string }>();
+  const { results } = await c.env.DB.prepare(
+    "SELECT r2_key FROM inventory_photos WHERE item_id = ? UNION ALL SELECT r2_key FROM inventory_tags WHERE item_id = ?",
+  ).bind(c.req.param("id"), c.req.param("id")).all<{ r2_key: string }>();
+  await c.env.DB.prepare("DELETE FROM inventory_tags WHERE item_id = ?").bind(c.req.param("id")).run();
   await c.env.DB.prepare("DELETE FROM inventory WHERE id = ?").bind(c.req.param("id")).run();
   for (const p of results) await c.env.FILES.delete(p.r2_key).catch(() => {});
   return c.json({ ok: true });
@@ -341,7 +350,7 @@ inventoryRoutes.post("/fill-sheet-prices", canEdit, async (c) => {
   return c.json({ filled, left: results.length - filled });
 });
 
-// ---------- Read the serial off a photo of the building's serial tag ----------
+// ---------- Serial tag pictures (private: never listing photos, never posted) ----------
 
 const SerialSchema = z.object({
   serial: z.string().describe("The serial number exactly as printed, e.g. ULB-305353-1224-092126. Empty if you can't read it."),
@@ -352,38 +361,146 @@ A serial looks like STYLE-NUMBER-SIZE-DATE with optional suffixes, for example U
 USUTX-277345-1016-092725-AWR. STYLE is letters (ULB, ULBC, UCLC, USLB, USLBC, UC, UCC, UPC, UG, UPG, UPLG, UUTX, USUTX, UPCS, UPGS, M…),
 SIZE is width+length (816 = 8x16, 1224 = 12x24), DATE is MMDDYY. Copy it exactly as printed, letters uppercase, with dashes.
 Don't guess characters you can't see: leave serial empty or set confident false.`;
+const TAG_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
-inventoryRoutes.post("/:id/scan-serial", canEdit, async (c) => {
+async function readSerial(apiKey: string, bytes: ArrayBuffer, type: string): Promise<{ serial: string; confident: boolean }> {
+  const client = new Anthropic({ apiKey, maxRetries: 2, timeout: 60_000 });
+  const res = await client.messages.parse({
+    model: "claude-haiku-5-5",
+    max_tokens: 500,
+    system: SERIAL_SYSTEM,
+    output_config: { format: zodOutputFormat(SerialSchema) },
+    messages: [{ role: "user", content: [
+      { type: "image", source: { type: "base64", media_type: type as "image/jpeg", data: toBase64(bytes) } },
+      { type: "text", text: "Read the serial number." },
+    ] }],
+  });
+  const out = res.parsed_output as z.infer<typeof SerialSchema> | null;
+  const serial = (out?.serial ?? "").trim().toUpperCase().replace(/\s+/g, "");
+  return /^[A-Z]+-\d+[A-Z]?-\d{3,4}/.test(serial) ? { serial, confident: !!out?.confident } : { serial: "", confident: false };
+}
+
+interface TagRow { id: string; serial: string; confident: number; lot: string; item_id: string | null; error: string; created_at: string }
+const toTag = (t: TagRow) => ({ id: t.id, serial: t.serial, confident: !!t.confident, lot: t.lot, itemId: t.item_id, error: t.error, photoUrl: `/api/inventory/tags/${t.id}/photo`, createdAt: t.created_at });
+
+/** Another building already has this serial? */
+async function serialTaken(db: D1Database, serial: string, exceptId: string | null) {
+  const { results } = await db.prepare("SELECT id, serial FROM inventory WHERE serial != '' AND status IN ('available', 'sold')").all<{ id: string; serial: string }>();
+  return results.find((o) => o.id !== exceptId && sameBuilding(o.serial, serial)) ?? null;
+}
+
+/** Put a tag's serial on a building and check it against open tasks. */
+async function assignTag(env: AppEnv["Bindings"], tagId: string, serial: string, itemId: string) {
+  await env.DB.batch([
+    env.DB.prepare("UPDATE inventory_tags SET item_id = NULL WHERE item_id = ? AND id != ?").bind(itemId, tagId),
+    env.DB.prepare("UPDATE inventory_tags SET item_id = ? WHERE id = ?").bind(itemId, tagId),
+    env.DB.prepare("UPDATE inventory SET serial = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?").bind(serial, itemId),
+  ]);
+  await checkItemAgainstTasks(env, itemId).catch((e) => console.error("inventory", e));
+}
+
+/** The one building on this lot with no serial and the same size as the tag (null if none or more than one). */
+async function autoMatch(db: D1Database, serial: string, lot: string): Promise<string | null> {
+  const size = serialStyleSize(serial)?.size;
+  if (!size) return null;
+  const { results } = await db.prepare("SELECT * FROM inventory WHERE status = 'available' AND serial = '' AND (? = '' OR lot = ?)").bind(lot, lot).all<ItemRow>();
+  const same = results.filter((r) => sizeFromTitle(r.title) === size || salesSize(r.serial).endsWith(size));
+  if (same.length === 1) return same[0]!.id;
+  // Several the same size: narrow by style words in the title.
+  const style = (RETAIL_NAMES[serialStyleSize(serial)!.code] ?? "").toLowerCase();
+  if (style && same.length > 1) {
+    const words = (t: string) => ["side", "center", "lofted", "barn", "cabin", "garage", "utility", "cottage", "garden"].filter((w) => t.toLowerCase().includes(w)).join(" ");
+    const byStyle = same.filter((r) => words(r.title) === words(style));
+    if (byStyle.length === 1) return byStyle[0]!.id;
+  }
+  return null;
+}
+
+/**
+ * Upload one serial tag picture. With itemId it belongs to that building; otherwise it's matched to the one building
+ * on the lot with the same size, or waits in the tray for Brett to pick.
+ */
+inventoryRoutes.post("/tags", canEdit, async (c) => {
   if (!c.env.ANTHROPIC_API_KEY) return c.json({ error: "Claude isn't set up on the site." }, 400);
-  const id = c.req.param("id");
-  if (!(await c.env.DB.prepare("SELECT id FROM inventory WHERE id = ?").bind(id).first())) return c.json({ error: "Not found." }, 404);
   const form = await c.req.formData();
   const f = form.get("photo");
-  if (!f || typeof f === "string") return c.json({ error: "Take a picture of the serial tag." }, 400);
-  if (!["image/jpeg", "image/png", "image/webp"].includes(f.type)) return c.json({ error: "Use a JPG or PNG picture (on iPhone, Settings > Camera > Formats > Most Compatible)." }, 400);
+  const itemId = typeof form.get("itemId") === "string" ? (form.get("itemId") as string) : "";
+  const lotIn = form.get("lot");
+  const lot = isInventoryLot(lotIn) ? lotIn : "";
+  if (!f || typeof f === "string") return c.json({ error: "Pick a picture of the serial tag." }, 400);
+  if (!TAG_TYPES.includes(f.type)) return c.json({ error: "Use a JPG or PNG picture (on iPhone, Settings > Camera > Formats > Most Compatible)." }, 400);
   if (f.size > 15 * 1024 * 1024) return c.json({ error: "That picture is over 15 MB." }, 400);
-  try {
-    const client = new Anthropic({ apiKey: c.env.ANTHROPIC_API_KEY, maxRetries: 2, timeout: 60_000 });
-    const res = await client.messages.parse({
-      model: "claude-haiku-5-5",
-      max_tokens: 500,
-      system: SERIAL_SYSTEM,
-      output_config: { format: zodOutputFormat(SerialSchema) },
-      messages: [{ role: "user", content: [
-        { type: "image", source: { type: "base64", media_type: f.type as "image/jpeg", data: toBase64(await f.arrayBuffer()) } },
-        { type: "text", text: "Read the serial number." },
-      ] }],
-    });
-    const out = res.parsed_output as z.infer<typeof SerialSchema> | null;
-    const serial = (out?.serial ?? "").trim().toUpperCase().replace(/\s+/g, "");
-    if (!serial || !/^[A-Z]+-\d+[A-Z]?-\d{3,4}/.test(serial)) return c.json({ error: "Couldn't read a serial in that picture. Try closer, straight on, without glare." }, 422);
-    const { results: others } = await c.env.DB.prepare("SELECT id, serial FROM inventory WHERE id != ? AND serial != '' AND status IN ('available', 'sold')").bind(id).all<{ id: string; serial: string }>();
-    if (others.some((o) => sameBuilding(o.serial, serial))) return c.json({ error: `${serial} is already on another building in inventory.`, serial }, 409);
-    // Saved straight away; it's shown big so Brett can check it and fix a character if needed.
-    await c.env.DB.prepare("UPDATE inventory SET serial = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?").bind(serial, id).run();
-    await checkItemAgainstTasks(c.env, id).catch((e) => console.error("inventory", e));
-    return c.json({ serial, confident: !!out?.confident, item: await one(c.env.DB, id) });
-  } catch (e) {
-    return c.json({ error: `Claude couldn't read it: ${e instanceof Error ? e.message : String(e)}` }, 502);
+  if (itemId && !(await c.env.DB.prepare("SELECT id FROM inventory WHERE id = ?").bind(itemId).first())) return c.json({ error: "Not found." }, 404);
+  const bytes = await f.arrayBuffer();
+  const id = newId();
+  const key = `inventory-tags/${id}`;
+  await c.env.FILES.put(key, bytes, { httpMetadata: { contentType: f.type } });
+  let read = { serial: "", confident: false };
+  let error = "";
+  try { read = await readSerial(c.env.ANTHROPIC_API_KEY, bytes, f.type); } catch (e) { error = e instanceof Error ? e.message : String(e); }
+  if (!read.serial && !error) error = "Couldn't read a serial in this picture. Try closer, straight on, without glare.";
+  await c.env.DB.prepare("INSERT INTO inventory_tags (id, r2_key, content_type, serial, confident, lot, error) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .bind(id, key, f.type, read.serial, read.confident ? 1 : 0, lot, error.slice(0, 300)).run();
+  let assignedTo: string | null = null;
+  let note = "";
+  if (read.serial) {
+    const taken = await serialTaken(c.env.DB, read.serial, itemId || null);
+    if (taken) note = "Another building already has this serial.";
+    else {
+      const target = itemId || (await autoMatch(c.env.DB, read.serial, lot));
+      if (target) { await assignTag(c.env, id, read.serial, target); assignedTo = target; }
+    }
   }
+  const tag = await c.env.DB.prepare("SELECT * FROM inventory_tags WHERE id = ?").bind(id).first<TagRow>();
+  return c.json({ tag: toTag(tag!), assignedTo, note });
+});
+
+/** The tray: tag pictures that aren't on a building yet. */
+inventoryRoutes.get("/tags", async (c) => {
+  const { results } = await c.env.DB.prepare("SELECT * FROM inventory_tags WHERE item_id IS NULL ORDER BY created_at DESC LIMIT 200").all<TagRow>();
+  return c.json({ tags: results.map(toTag) });
+});
+
+inventoryRoutes.get("/tags/:id/photo", async (c) => {
+  const t = await c.env.DB.prepare("SELECT r2_key, content_type FROM inventory_tags WHERE id = ?").bind(c.req.param("id")).first<{ r2_key: string; content_type: string }>();
+  if (!t) return c.json({ error: "Not found." }, 404);
+  const obj = await c.env.FILES.get(t.r2_key);
+  if (!obj) return c.json({ error: "Not found." }, 404);
+  return new Response(obj.body, { headers: { "Content-Type": t.content_type, "Cache-Control": "private, max-age=86400" } });
+});
+
+/** Assign a tray tag to a building (optionally fixing the serial it read), or take it back off one (itemId null). */
+inventoryRoutes.patch("/tags/:id", canEdit, async (c) => {
+  const b = await c.req.json<{ itemId?: string | null; serial?: string }>().catch(() => ({} as { itemId?: string | null; serial?: string }));
+  const tag = await c.env.DB.prepare("SELECT * FROM inventory_tags WHERE id = ?").bind(c.req.param("id")).first<TagRow>();
+  if (!tag) return c.json({ error: "Not found." }, 404);
+  const serial = (typeof b.serial === "string" ? b.serial : tag.serial).trim().toUpperCase().replace(/\s+/g, "");
+  if (typeof b.serial === "string") await c.env.DB.prepare("UPDATE inventory_tags SET serial = ?, confident = 1, error = '' WHERE id = ?").bind(serial, tag.id).run();
+  if (b.itemId === null) {
+    // "Not this building": the serial comes back off the building, the tag goes back to the tray.
+    if (tag.item_id) {
+      await c.env.DB.batch([
+        c.env.DB.prepare("UPDATE inventory SET serial = '', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND status = 'available'").bind(tag.item_id),
+        c.env.DB.prepare("UPDATE inventory_tags SET item_id = NULL WHERE id = ?").bind(tag.id),
+      ]);
+    }
+  } else if (typeof b.itemId === "string") {
+    if (!serial) return c.json({ error: "Type the serial first; Claude couldn't read it." }, 400);
+    const taken = await serialTaken(c.env.DB, serial, b.itemId);
+    if (taken) return c.json({ error: `${serial} is already on another building.` }, 409);
+    if (!(await c.env.DB.prepare("SELECT id FROM inventory WHERE id = ?").bind(b.itemId).first())) return c.json({ error: "Building not found." }, 404);
+    await assignTag(c.env, tag.id, serial, b.itemId);
+  } else if (tag.item_id && typeof b.serial === "string") {
+    await assignTag(c.env, tag.id, serial, tag.item_id);
+  }
+  const t = await c.env.DB.prepare("SELECT * FROM inventory_tags WHERE id = ?").bind(tag.id).first<TagRow>();
+  return c.json({ tag: toTag(t!) });
+});
+
+inventoryRoutes.delete("/tags/:id", canEdit, async (c) => {
+  const t = await c.env.DB.prepare("SELECT r2_key FROM inventory_tags WHERE id = ?").bind(c.req.param("id")).first<{ r2_key: string }>();
+  if (!t) return c.json({ error: "Not found." }, 404);
+  await c.env.DB.prepare("DELETE FROM inventory_tags WHERE id = ?").bind(c.req.param("id")).run();
+  await c.env.FILES.delete(t.r2_key).catch(() => {});
+  return c.json({ ok: true });
 });
