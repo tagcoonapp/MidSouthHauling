@@ -406,6 +406,8 @@ export interface PayJob {
   collectedCents: number | null;
   collectedMethod: string | null;
   keptPaidTo: KeptPaidTo | null;
+  /** The second driver's share of a team haul (id is "<job id>~helper"; expense and collected totals stay on the main row). */
+  helperShare?: boolean;
 }
 
 export interface AccountingReport {

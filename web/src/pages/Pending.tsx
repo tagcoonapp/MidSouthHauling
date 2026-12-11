@@ -194,8 +194,8 @@ function PendingCard({ job: j }: { job: OfficeJob }) {
                 <span>Building came from the <b>Moody</b> lot (pays like a shop build: 10% for 0–50 mi, +1% per 50 mi)</span>
               </label>
             )}
-            {j.jobType === "repo" && (d.serialInfo?.width ?? 0) >= 14 && (
-              <label>Escort fees ($)
+            {j.jobType === "repo" && (
+              <label>Escort fees ($){j.helperDriverId ? " · comes off before the drivers' split" : " · not counted in driver pay"}
                 <input value={escort} inputMode="decimal" placeholder="0 if none" onChange={(e) => setEscort(e.target.value)}
                   onBlur={() => escort !== (j.escortCents === null ? "" : (j.escortCents / 100).toFixed(2)) && patch.mutate({ escort: escort === "" ? null : escort })} />
               </label>

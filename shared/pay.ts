@@ -15,7 +15,8 @@ const usd = (c: number) => (c / 100).toLocaleString("en-US", { style: "currency"
 const pct = (c: number, p: number) => Math.round((c * p) / 100);
 
 /**
- * What the driver earns on one approved job.
+ * What the driver earns on one approved job. On a team haul (two drivers) the pay base is split in half and each driver
+ * gets their own % of their half.
  * - Hauls (New, Used, Shop Build, INV Haul): haul % of the expense.
  * - Repo: repo % of the expense, not counting escort fees or the separate $50 fuel line.
  * - Attempted repo: nothing, unless the customer paid to keep the building: then half of that charge.
@@ -23,24 +24,29 @@ const pct = (c: number, p: number) => Math.round((c * p) / 100);
  * cents is null when the driver's rate hasn't been set.
  */
 export function driverPay(
-  job: { jobType: JobType; keptPaidInFull: boolean | null; escortCents: number | null },
+  job: { jobType: JobType; keptPaidInFull: boolean | null; escortCents: number | null; team?: boolean },
   lines: PayLine[],
   rates: PayRates,
 ): PayResult {
   const main = lines.filter((l) => l.kind === "main").reduce((t, l) => t + l.amountCents, 0);
+  // Team haul: each driver's half of the base.
+  const half = (c: number) => (job.team ? Math.round(c / 2) : c);
+  const team = job.team ? " (team haul: half each)" : "";
   if (HAUL_TYPES.has(job.jobType)) {
     if (rates.haulPct === null) return { cents: null, basis: "Haul pay rate not set (Team page)" };
-    return { cents: pct(main, rates.haulPct), basis: `${rates.haulPct}% of ${usd(main)}` };
+    const base = half(main);
+    return { cents: pct(base, rates.haulPct), basis: `${rates.haulPct}% of ${usd(base)}${team}` };
   }
   if (job.jobType === "repo") {
     if (rates.repoPct === null) return { cents: null, basis: "Repo pay rate not set (Team page)" };
     const escort = Math.min(job.escortCents ?? 0, main);
-    const base = main - escort;
-    return { cents: pct(base, rates.repoPct), basis: `${rates.repoPct}% of ${usd(base)}${escort ? ` (escort ${usd(escort)} not counted)` : ""}` };
+    const base = half(main - escort);
+    return { cents: pct(base, rates.repoPct), basis: `${rates.repoPct}% of ${usd(base)}${escort ? ` (escort ${usd(escort)} not counted)` : ""}${team}` };
   }
   if (job.jobType === "attempted_repo") {
     if (!job.keptPaidInFull) return { cents: 0, basis: "Attempted repos don't pay" };
-    return { cents: pct(main, KEPT_BUILDING_DRIVER_PCT), basis: `Half of ${usd(main)} (customer paid to keep the building)` };
+    const base = half(main);
+    return { cents: pct(base, KEPT_BUILDING_DRIVER_PCT), basis: `Half of ${usd(base)} (customer paid to keep the building)${team}` };
   }
   if (job.jobType === "delivery_attempt") return { cents: 0, basis: "Delivery attempts don't pay" };
   return { cents: 0, basis: "Private moves aren't paid through here" };

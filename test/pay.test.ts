@@ -26,6 +26,15 @@ describe("driver pay", () => {
     expect(r.cents).toBe(17500); // 35% of 500
     expect(r.basis).toContain("escort");
   });
+  it("team haul: escort and fuel come off, then each driver gets their own % of half", () => {
+    // $2,401.40 repo, $350 escort, $50 fuel line: base $2,051.40, half each $1,025.70.
+    const a = driverPay(job("repo", { escortCents: 35000, team: true }), [main(240140), fuel], cason);
+    const b = driverPay(job("repo", { escortCents: 35000, team: true }), [main(240140), fuel], jacob);
+    expect(a.cents).toBe(35900); // 35% of 1025.70
+    expect(b.cents).toBe(25643); // 25% of 1025.70
+    expect(a.basis).toContain("team haul");
+    expect(driverPay(job("new", { team: true }), [main(48475)], jacob).cents).toBe(6060); // 25% of 242.38
+  });
   it("pays nothing on an attempted repo", () => {
     expect(driverPay(job("attempted_repo", { keptPaidInFull: false }), [main(5000)], cason).cents).toBe(0);
     expect(driverPay(job("attempted_repo"), [main(5000)], cason).cents).toBe(0);

@@ -133,7 +133,7 @@ function PersonModal({ me, person, onClose }: { me: Me; person?: TeamMember; onC
                 <input value={repo} inputMode="decimal" placeholder="e.g. 35" onChange={(e) => setRepo(e.target.value.replace(/[^\d.]/g, ""))} />
               </label>
             </div>
-            <p className="muted small">Percent of the NetSuite expense. Attempted repos and the $50 repo fuel charge pay nothing; escort fees aren't counted. If a customer paid to keep the building, the driver gets half of the $100.</p>
+            <p className="muted small">Percent of the NetSuite expense. Attempted repos and the $50 repo fuel charge pay nothing; escort fees aren't counted. Team hauls (two drivers): the pay is split in half and each driver gets their % of their half. If a customer paid to keep the building, the driver gets half of the $100.</p>
           </>
         )}
         <label>{person ? "New password (leave blank to keep)" : "Password (8+ characters)"}

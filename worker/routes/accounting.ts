@@ -8,7 +8,7 @@ import { newId, requirePermission } from "../auth";
 import { addDays, isIsoDate, localToday } from "../dates";
 import type { AppEnv } from "../env";
 import { readReceipt } from "../receipt-reader";
-import { JOB_DATE, currentPayWeek, listPayouts, payJobs, payOut, runPayday } from "../payday";
+import { JOB_DATE, UNPAID_WHERE, currentPayWeek, listPayouts, payJobs, payOut, runPayday, setPaidStmt, splitPayId } from "../payday";
 
 type C = Context<AppEnv>;
 const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
@@ -286,7 +286,7 @@ accountingRoutes.get("/", async (c) => {
 });
 
 /** Unpaid driver pay, all time (so nothing slips between periods). */
-accountingRoutes.get("/unpaid", async (c) => c.json(await payJobs(c.env.DB, "j.pay_paid_at IS NULL AND j.driver_id IS NOT NULL", [])));
+accountingRoutes.get("/unpaid", async (c) => c.json(await payJobs(c.env.DB, UNPAID_WHERE, [], (p) => !!p.driverId && !p.payPaidAt)));
 
 /** Mark jobs' driver pay as paid (freezes the amount, adds a payout to the history) or not paid. */
 accountingRoutes.post("/pay", async (c) => {
@@ -295,10 +295,11 @@ accountingRoutes.post("/pay", async (c) => {
   if (!ids.length) return c.json({ error: "Pick jobs." }, 400);
   const db = c.env.DB;
   if (b.paid === false) {
-    await db.batch(ids.map((id) => db.prepare("UPDATE jobs SET pay_paid_at = NULL, pay_cents = NULL, pay_basis = NULL, payout_id = NULL WHERE id = ?").bind(id)));
+    await db.batch(ids.map((id) => setPaidStmt(db, id, null)));
     return c.json({ ok: true, count: ids.length });
   }
-  const jobs = await payJobs(db, `j.id IN (${ids.map(() => "?").join(",")}) AND j.pay_paid_at IS NULL`, ids);
+  const jobIds = [...new Set(ids.map((id) => splitPayId(id).jobId))];
+  const jobs = await payJobs(db, `j.id IN (${jobIds.map(() => "?").join(",")})`, jobIds, (p) => ids.includes(p.id) && !p.payPaidAt);
   const unset = jobs.filter((j) => j.payCents === null);
   if (unset.length) return c.json({ error: `Set the pay rate for ${[...new Set(unset.map((j) => j.driverName ?? "this driver"))].join(", ")} on the Team page first, or type the amount.` }, 400);
   const count = await payOut(db, jobs, "manual", localToday(c.env.TIMEZONE), c.get("user").id);
@@ -312,17 +313,23 @@ accountingRoutes.post("/pay-amount", async (c) => {
   const amt = cents(b.amount);
   if (amt === undefined) return c.json({ error: "Type a dollar amount, or leave it blank to use the rate." }, 400);
   const db = c.env.DB;
-  const [job] = await payJobs(db, "j.id = ?", [id]);
+  const { jobId, helper } = splitPayId(id);
+  const one = () => payJobs(db, "j.id = ?", [jobId], (p) => p.id === id).then((r) => r[0]);
+  const job = await one();
   if (!job) return c.json({ error: "Job not found." }, 404);
   if (!job.driverId) return c.json({ error: "This job has no driver." }, 400);
   // A paid job's amount is frozen: clear it for a moment so the new amount (typed, or the rate) is worked out, then freeze that.
-  await db.prepare(`UPDATE jobs SET pay_override_cents = ?${job.payPaidAt ? ", pay_cents = NULL" : ""} WHERE id = ?`).bind(amt, id).run();
-  if (job.payPaidAt) {
-    const [live] = await payJobs(db, "j.id = ?", [id]);
-    await db.prepare("UPDATE jobs SET pay_cents = ?, pay_basis = ? WHERE id = ?").bind(live?.payCents ?? null, live?.payBasis ?? "", id).run();
+  if (helper) {
+    await db.prepare(`INSERT INTO helper_pay (job_id, pay_override_cents) VALUES (?, ?) ON CONFLICT(job_id) DO UPDATE SET pay_override_cents = excluded.pay_override_cents${job.payPaidAt ? ", pay_cents = NULL" : ""}`).bind(jobId, amt).run();
+  } else {
+    await db.prepare(`UPDATE jobs SET pay_override_cents = ?${job.payPaidAt ? ", pay_cents = NULL" : ""} WHERE id = ?`).bind(amt, jobId).run();
   }
-  const [after] = await payJobs(db, "j.id = ?", [id]);
-  return c.json(after);
+  if (job.payPaidAt) {
+    const live = await one();
+    await db.prepare(helper ? "UPDATE helper_pay SET pay_cents = ?, pay_basis = ? WHERE job_id = ?" : "UPDATE jobs SET pay_cents = ?, pay_basis = ? WHERE id = ?")
+      .bind(live?.payCents ?? null, live?.payBasis ?? "", jobId).run();
+  }
+  return c.json(await one());
 });
 
 /** The pay week now open (Saturday through Friday; everything owed is paid out Friday at 11:59 PM). */
@@ -333,4 +340,7 @@ accountingRoutes.get("/pay-week", async (c) => {
 
 /** Payment history, newest first. */
 accountingRoutes.get("/payouts", async (c) => c.json(await listPayouts(c.env.DB)));
-accountingRoutes.get("/payouts/:id/jobs", async (c) => c.json(await payJobs(c.env.DB, "j.payout_id = ?", [c.req.param("id")])));
+accountingRoutes.get("/payouts/:id/jobs", async (c) => {
+  const id = c.req.param("id");
+  return c.json(await payJobs(c.env.DB, "(j.payout_id = ? OR hp.payout_id = ?)", [id, id], (p) => p.payoutId === id));
+});

@@ -103,7 +103,7 @@ function PayJobTable({ jobs, onChanged, paid }: { jobs: PayJob[]; onChanged: () 
               <td>{short(j.date)}</td>
               <td>{j.customerName}{j.keptPaidTo && <div className="muted small">Kept building · {KEPT_PAID_TO_LABELS[j.keptPaidTo]}</div>}</td>
               <td><JobTypePill type={j.jobType} /></td>
-              <td className="num">{usd(j.expensedCents)}{j.fuelLineCents > 0 && <div className="muted small">incl. fuel {usd(j.fuelLineCents)}</div>}</td>
+              <td className="num">{j.helperShare ? <span className="muted small">2nd driver</span> : <>{usd(j.expensedCents)}{j.fuelLineCents > 0 && <div className="muted small">incl. fuel {usd(j.fuelLineCents)}</div>}</>}</td>
               <td className="num"><PayAmount job={j} onChanged={onChanged} /></td>
               <td className="small muted">{j.payBasis}</td>
               {paid && (
