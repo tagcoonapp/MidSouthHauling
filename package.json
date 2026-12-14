@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "npm run build && wrangler dev",
     "dev:web": "vite",
-    "build": "vite build && node scripts/embed-assets.mjs",
+    "build": "node scripts/dark-css.mjs && vite build && node scripts/embed-assets.mjs",
     "typecheck": "npm run build && tsc --noEmit",
     "test": "vitest run",
     "check": "npm run typecheck && npm test",

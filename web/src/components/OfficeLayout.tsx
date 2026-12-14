@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { ROLE_LABELS, type Me, type OfficeJob } from "../../../shared/domain";
 import { api } from "../api";
-import { Logo } from "./bits";
+import { Logo, ThemeToggle } from "./bits";
 import { useSchedulingNotes } from "../pages/SchedulingNotes";
 import { useInquiries } from "../pages/PrivateMoves";
 import { useShopBuilds } from "../pages/ShopBuilds";
@@ -71,6 +71,7 @@ export function OfficeLayout({ me }: { me: Me }) {
           <div>{me.name}</div>
           <div className="muted-light">{ROLE_LABELS[me.role]}</div>
           <button className="link-light" onClick={logout}>Sign out</button>
+          <ThemeToggle />
         </div>
       </aside>
       <main className="main">

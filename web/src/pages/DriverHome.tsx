@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import type { CalendarNote, DriverJob, Me } from "../../../shared/domain";
 import { api } from "../api";
-import { CallPill, JobTypePill, StagePill, TeamHaulBanner } from "../components/bits";
+import { CallPill, JobTypePill, StagePill, TeamHaulBanner, ThemeToggle } from "../components/bits";
 import { addDays, fmtDateTime, fmtDay, appleMapsUrl, weekStart, addressLine } from "../util";
 import { centroid, useWeather, WeatherBadge } from "../weather";
 import { CollectBanners } from "../components/CashCollections";
@@ -21,6 +21,7 @@ export function DriverShell({ me, children }: { me: Me; children: React.ReactNod
           </div>
           <div className="row" style={{ gap: 6 }}>
             <Link to="/account" className="chip-light">Account</Link>
+            <ThemeToggle className="chip-light" />
             <button
               className="chip-light"
               onClick={async () => { await api.post("/logout"); qc.clear(); location.href = "/"; }}

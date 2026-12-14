@@ -140,3 +140,15 @@ export function PhotoGrid({
     </div>
   );
 }
+
+/** Light/dark switch, remembered on this device. */
+export function ThemeToggle({ className = "link-light" }: { className?: string }) {
+  const [dark, setDark] = useState(() => document.documentElement.dataset.theme !== "light");
+  const flip = () => {
+    const t = dark ? "light" : "dark";
+    document.documentElement.dataset.theme = t;
+    try { localStorage.setItem("theme", t); } catch { /* private mode */ }
+    setDark(!dark);
+  };
+  return <button className={className} style={className === "link-light" ? { display: "block", marginTop: 6 } : undefined} onClick={flip}>{dark ? "☀️ Light mode" : "🌙 Dark mode"}</button>;
+}
