@@ -827,3 +827,8 @@ div:first-child > .cm-open .cm-row { border-top: 0; }
 label.inv-add-photo { display: grid; place-items: center; text-align: center; }
 label.inv-add-photo.busy { opacity: .6; }
 label.btn { cursor: pointer; }
+
+/* A day turned off for hauling (holiday etc.) */
+.day.off { background: repeating-linear-gradient(135deg, #000 0 12px, #0c0c0d 12px 24px); border-color: #000; color: #d0d5dd; }
+.day.off h3, .day.off .day-menu-btn { color: #d0d5dd; }
+.day-off-note { margin: 4px 0 6px; padding: 6px 8px; border-radius: 8px; background: #ffffff14; color: #fff; font-weight: 700; font-size: 13px; text-align: center; }

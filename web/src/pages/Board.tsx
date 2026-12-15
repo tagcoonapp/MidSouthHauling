@@ -69,6 +69,16 @@ export function Board({ me }: { me: Me }) {
     enabled: !!from,
     refetchInterval: 60_000,
   });
+  const daysOff = useQuery({
+    queryKey: ["days-off", from],
+    queryFn: () => api.get<{ date: string; note: string }[]>(`/days-off?from=${from}&to=${to}`),
+    enabled: !!from,
+  });
+  const offNote = (d: string) => daysOff.data?.find((x) => x.date === d);
+  const setDayOff = useMutation({
+    mutationFn: (v: { date: string; note: string | null }) => (v.note === null ? api.del(`/days-off/${v.date}`) : api.put(`/days-off/${v.date}`, { note: v.note })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["days-off"] }),
+  });
   const team = useTeam();
   const inquiries = useInquiries(canEditEarly(me));
   const newInquiries = (inquiries.data ?? []).filter((i) => i.status === "new");
@@ -313,6 +323,8 @@ export function Board({ me }: { me: Me }) {
     setDropAt(null);
     const job = all.find((j) => j.id === id);
     if (!job || !canEdit) return;
+    const off = target !== "pipeline" ? offNote(target) : undefined;
+    if (off && job.scheduledDate !== target && !confirm(`${fmtDay(target)} is turned off${off.note ? ` (${off.note})` : ""}. Schedule ${job.customerName} that day anyway?`)) return;
     setErr(null);
     if (target === "pipeline") {
       if (job.jobType === "inv_haul") { setErr(new Error("INV Hauls don't go in the pipeline. Move it to another day or delete it.")); return; }
@@ -528,8 +540,9 @@ export function Board({ me }: { me: Me }) {
           {days.map((d) => {
             const items = itemsFor(d, true);
             const jobCount = items.filter((x) => x.kind === "job").length;
+            const off = offNote(d);
             return (
-              <section key={d} data-drop={d} className={`day${d === today ? " today" : ""}${d < today ? " past" : ""}${dropTarget === d ? " drop" : ""}${mapDay === d ? " map-on" : ""}`} {...dropProps(d)}>
+              <section key={d} data-drop={d} className={`day${off ? " off" : ""}${d === today ? " today" : ""}${d < today ? " past" : ""}${dropTarget === d ? " drop" : ""}${mapDay === d ? " map-on" : ""}`} {...dropProps(d)}>
                 <h3 style={{ position: "relative" }}>
                   {dayMenu === d && (
                     <div className="day-menu" role="menu" style={{ left: menuPos.x, top: menuPos.y }} onMouseDown={(e) => e.stopPropagation()}>
@@ -537,6 +550,12 @@ export function Board({ me }: { me: Me }) {
                       <button role="menuitem" disabled={!canEdit || !routesFor(d).some((r) => r.jobs.length > 1)} onClick={() => { setDayMenu(null); setFuelFor(d); }}>⛽ Fuel-efficient order</button>
                       <button role="menuitem" onClick={() => { setDayMenu(null); setMapDay(mapDay === d ? null : d); }}>{mapDay === d ? "🗺 Hide from map" : "🗺 Show on map"}</button>
                       {canEdit && <button role="menuitem" onClick={() => { setDayMenu(null); setNoteEdit({ date: d }); }}>📝 Add note</button>}
+                      {canEdit && (off
+                        ? <>
+                            <button role="menuitem" onClick={() => { setDayMenu(null); const n = prompt("Note for this day off:", off.note); if (n !== null) setDayOff.mutate({ date: d, note: n }); }}>✏️ Change day-off note</button>
+                            <button role="menuitem" onClick={() => { setDayMenu(null); setDayOff.mutate({ date: d, note: null }); }}>✅ Turn hauling back on</button>
+                          </>
+                        : <button role="menuitem" onClick={() => { setDayMenu(null); const n = prompt(`Turn off ${fmtDay(d)} for hauling. Note (like "Christmas"):`, ""); if (n !== null) setDayOff.mutate({ date: d, note: n }); }}>🚫 Turn off this day</button>)}
                     </div>
                   )}
                   <span className="day-title">
@@ -549,6 +568,7 @@ export function Board({ me }: { me: Me }) {
                       onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenuPos({ x: Math.min(r.right, window.innerWidth - 8), y: r.bottom + 4 }); setDayMenu(dayMenu === d ? null : d); }}>⋯</button>
                   </span>
                 </h3>
+                {off && <div className="day-off-note">🚫 {off.note || "No hauling"}</div>}
                 {items.map((it, i) => (
                   <Fragment key={it.id}>
                     {dropAt?.day === d && dropAt.index === i && <div className="drop-line" />}
