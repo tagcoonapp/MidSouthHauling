@@ -96,6 +96,22 @@ function ScheduleTab({ me, week }: { me: Me; week: boolean }) {
     refetchInterval: 120_000,
   });
 
+  // Days the office turned off for hauling (holidays), this view through two weeks out.
+  const off = useQuery({
+    queryKey: ["days-off-driver", from],
+    queryFn: () => api.get<{ date: string; note: string }[]>(`/days-off?from=${from}&to=${addDays(from!, 14)}`),
+    enabled: !!from,
+    staleTime: 300_000,
+  });
+  const offOn = (d: string) => off.data?.find((x) => x.date === d);
+  const offCard = (d: string) => { const o = offOn(d); return o ? <div className="card day-off-card">🚫 No hauling{o.note ? `: ${o.note}` : ""}</div> : null; };
+  const upcomingOff = (off.data ?? []).filter((o) => o.date > (to ?? "") );
+  const upcomingLine = upcomingOff.length ? (
+    <div className="pad-x muted small" style={{ marginTop: 8 }}>
+      Coming up: {upcomingOff.map((o) => `${fmtDay(o.date, { weekday: "short", month: "short", day: "numeric" })} off${o.note ? ` (${o.note})` : ""}`).join(" · ")}
+    </div>
+  ) : null;
+
   // Weather where this driver is working each day (middle of the day's stops).
   const dayArea = (d: string) => centroid((q.data?.jobs ?? []).filter((j) => j.scheduledDate === d && j.lat != null && j.lng != null).map((j) => ({ lat: j.lat!, lng: j.lng! })));
   const wxDays = from ? Array.from({ length: week ? 7 : 1 }, (_, i) => addDays(from, i)) : [];
@@ -123,7 +139,8 @@ function ScheduleTab({ me, week }: { me: Me; week: boolean }) {
           <span><b className="ink">{fmtDay(from!, { weekday: "long", month: "long", day: "numeric" })}</b> {wxFor(from!)} · {jobs.length} stop{jobs.length === 1 ? "" : "s"}</span>
           {addInv}
         </div>
-        {jobs.length === 0 && notes.length === 0 && <div className="card empty-state">No jobs today.</div>}
+        {offCard(from!)}
+        {jobs.length === 0 && notes.length === 0 && !offOn(from!) && <div className="card empty-state">No jobs today.</div>}
         {renderItems(from!)}
         {jobs.length > 0 && (
           <div className="card pad" style={{ margin: "16px 14px" }}>
@@ -133,6 +150,7 @@ function ScheduleTab({ me, week }: { me: Me; week: boolean }) {
             </div>
           </div>
         )}
+        {upcomingLine}
       </div>
     );
   }
@@ -143,15 +161,17 @@ function ScheduleTab({ me, week }: { me: Me; week: boolean }) {
       <div className="pad-x row" style={{ paddingTop: 12, justifyContent: "flex-end" }}>{addInv}</div>
       {days.map((d) => {
         const dayJobs = jobs.filter((j) => j.scheduledDate === d);
-        if (!dayJobs.length && !notes.some((n) => n.date === d)) return null;
+        if (!dayJobs.length && !notes.some((n) => n.date === d) && !offOn(d)) return null;
         return (
           <section key={d}>
             <h3 className="day-head">{fmtDay(d, { weekday: "long", month: "short", day: "numeric" })}{d === base ? " · Today" : ""} {wxFor(d)}</h3>
+            {offCard(d)}
             {renderItems(d)}
           </section>
         );
       })}
       {jobs.length === 0 && <div className="card empty-state">Nothing scheduled this week yet.</div>}
+      {upcomingLine}
     </div>
   );
 }

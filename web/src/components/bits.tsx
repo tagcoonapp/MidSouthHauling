@@ -150,5 +150,5 @@ export function ThemeToggle({ className = "link-light" }: { className?: string }
     try { localStorage.setItem("theme", t); } catch { /* private mode */ }
     setDark(!dark);
   };
-  return <button className={className} style={className === "link-light" ? { display: "block", marginTop: 6 } : undefined} onClick={flip}>{dark ? "☀️ Light mode" : "🌙 Dark mode"}</button>;
+  return <button className={className} style={className === "link-light" ? { display: "block", marginTop: 6 } : undefined} onClick={flip} title={dark ? "Light mode" : "Dark mode"}>{className === "link-light" ? (dark ? "☀️ Light mode" : "🌙 Dark mode") : dark ? "☀️" : "🌙"}</button>;
 }
