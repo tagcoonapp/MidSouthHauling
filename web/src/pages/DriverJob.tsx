@@ -168,6 +168,21 @@ export function DriverJobPage() {
         </select>
       </div>
 
+      {editable && job.jobType === "repo" && (
+        <div className="field">
+          <button type="button" className="btn big-btn attempt-btn" disabled={work.isPending}
+            onClick={() => confirm("Couldn't get the building? This changes the job to an Attempted Repo.") && work.mutate({ jobType: "attempted_repo" })}>
+            🚫 Couldn't get the building: Attempted Repo
+          </button>
+        </div>
+      )}
+      {editable && job.jobType === "attempted_repo" && (
+        <div className="field">
+          <div className="attempt-note">🚫 Marked as an <b>Attempted Repo</b>: you couldn't get the building.</div>
+          <button type="button" className="btn big-btn" disabled={work.isPending} onClick={() => work.mutate({ jobType: "repo" })}>↩ Got it after all: back to Repo</button>
+        </div>
+      )}
+
       <div className="field">
         <label htmlFor="cn">Customer name <span className="req">(as written on the happy sheet)</span></label>
         <input id="cn" value={a.name} disabled={!editable} autoCapitalize="words" placeholder="First and last name" onChange={(e) => setA({ ...a, name: e.target.value })} onBlur={save} />
