@@ -38,6 +38,39 @@ function fillsFor(e: Existing, r: ImportRow): Record<string, string | number> {
 const FIELD_WORDS: Record<string, string> = { address: "address", city: "city", phone: "phone", email: "email", tlo_notes: "TLO addresses", balance_cents: "balance" };
 
 /**
+ * For Claude in Chrome, before it reads NetSuite: the open jobs already on the site, so it only copies their list row
+ * instead of opening each record and its paperwork. Jobs that still need a full look are listed separately.
+ */
+importRoutes.get("/known", async (c) => {
+  const { results } = await c.env.DB.prepare(
+    `SELECT j.customer_name, j.serial, j.job_type, j.address, j.phone, j.email, j.import_checked_at
+     FROM jobs j WHERE j.stage IN ('pipeline','scheduled','submitted')
+        OR (j.stage = 'approved' AND NOT EXISTS (SELECT 1 FROM expenses x WHERE x.job_id = j.id AND x.entered_at IS NOT NULL))
+     ORDER BY j.customer_name`,
+  ).all<{ customer_name: string; serial: string; job_type: string; address: string; phone: string; email: string | null; import_checked_at: string | null }>();
+  const needs = (r: (typeof results)[number]) => {
+    if (r.import_checked_at || r.job_type === "inv_haul") return []; // INV hauls go lot to lot: no customer address or phone
+    const m: string[] = [];
+    if (!r.address.trim()) m.push("address");
+    if (!r.phone.trim()) m.push("phone");
+    if (r.job_type !== "repo" && r.job_type !== "attempted_repo" && r.job_type !== "inv_haul" && !(r.email ?? "").trim()) m.push("email");
+    return m;
+  };
+  const line = (r: (typeof results)[number]) => `${r.serial || "(no serial)"} | ${baseCustomerName(r.customer_name)}`;
+  const look = results.filter((r) => needs(r).length);
+  const known = results.filter((r) => !needs(r).length);
+  const text = [
+    `JOBS ALREADY ON THE SITE (${known.length}). For these, DON'T open the record or paperwork. Just include the entry with`,
+    `status, customerName, serial, balance and jobType as shown in NetSuite's list:`,
+    ...known.map(line),
+    "",
+    `ON THE SITE BUT STILL MISSING INFO (${look.length}). Open these like a new job and fill in what's missing:`,
+    ...look.map((r) => `${line(r)} | missing: ${needs(r).join(", ")}`),
+  ].join("\n");
+  return c.text(text);
+});
+
+/**
  * Preview (commit=false) or apply (commit=true) jobs read from NetSuite.
  * New jobs are added; jobs already on the site get only their blank fields filled in (address, city, phone, TLO, balance).
  */
@@ -157,6 +190,8 @@ importRoutes.post("/", async (c) => {
   for (const m of newlyMissing) {
     stmts.push(c.env.DB.prepare("INSERT INTO job_events (id, job_id, user_id, kind, detail) VALUES (?, ?, ?, 'netsuite', 'Not in NetSuite In Progress list anymore')").bind(newId(), m.id, user.id));
   }
+  // Every job this import listed has now been looked up; later imports skip opening it.
+  for (const id of [...matched, ...newIds]) stmts.push(c.env.DB.prepare("UPDATE jobs SET import_checked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND import_checked_at IS NULL").bind(id));
   for (let i = 0; i < stmts.length; i += 80) await c.env.DB.batch(stmts.slice(i, i + 80));
   // Tell each new customer we've got their order (repos and INV hauls are skipped inside).
   notifyLater(c.env, ctxOf(c), newIds);

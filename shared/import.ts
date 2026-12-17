@@ -172,6 +172,10 @@ export const nameKey = (s: string) => s.toLowerCase().replace(/[^a-z]/g, "");
 export function importInstructions(siteUrl: string): string {
   return `Please import my In Progress and Not Started jobs from NetSuite into my hauling site.
 
+0. FIRST open ${siteUrl}/api/import/known (I'm signed in). It lists the jobs ALREADY ON THE SITE by serial and name.
+   For any NetSuite job on that list, DON'T open its record or paperwork: just include it with status, customerName,
+   serial, balance and jobType read straight from NetSuite's list. Only open the record and paperwork (step 2 below) for
+   jobs that are NOT on that list, and for the few the page lists as "still missing info".
 1. In my NetSuite tab (Employee Center), open the jobs list. Do not change, submit or delete anything in NetSuite. Only read.
 2. Go through the WHOLE "In Progress" list, every page, AND the WHOLE "Not Started" list, every page. Jobs you leave out
    get flagged on the site as "not in NetSuite".
@@ -211,6 +215,7 @@ export function importInstructions(siteUrl: string): string {
    its own address and its own balance, all read from that building's own order. Customers often order buildings from
    different lots, so check the lot separately for each one. Don't assume anything: if you can't read a field for a
    building, leave it blank rather than filling it from a similar job.
+   (Jobs already on the site, from step 0: skip all of the lookups above, just the list row.)
    If the list doesn't show something, open that job's record and its attached paperwork to find it (phone, email and
    serial are usually on the contract too). If it truly isn't there, leave it blank.
 3. Open ${siteUrl}/import (I'm already signed in), paste everything into the big box as a JSON list, for example:
