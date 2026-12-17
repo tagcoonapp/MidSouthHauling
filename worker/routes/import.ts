@@ -33,9 +33,12 @@ function fillsFor(e: Existing, r: ImportRow): Record<string, string | number> {
   if (!(e.email ?? "").trim() && r.email.trim()) f.email = r.email.trim().slice(0, 200);
   if (!e.tlo_notes.trim() && r.tlo.trim()) f.tlo_notes = r.tlo.trim().slice(0, 3000);
   if (e.balance_cents === null && r.balanceCents !== null) f.balance_cents = r.balanceCents;
+  if (!e.serial.trim() && r.serial.trim()) f.serial = r.serial.trim().slice(0, 60);
+  // A placeholder from a task email has just the customer's name: take NetSuite's name with the lot.
+  if (!e.customer_name.includes("|") && r.customerName.includes("|")) f.customer_name = r.customerName.slice(0, 160);
   return f;
 }
-const FIELD_WORDS: Record<string, string> = { address: "address", city: "city", phone: "phone", email: "email", tlo_notes: "TLO addresses", balance_cents: "balance" };
+const FIELD_WORDS: Record<string, string> = { address: "address", city: "city", phone: "phone", email: "email", tlo_notes: "TLO addresses", balance_cents: "balance", serial: "serial", customer_name: "lot" };
 
 /**
  * For Claude in Chrome, before it reads NetSuite: the open jobs already on the site, so it only copies their list row
@@ -51,6 +54,7 @@ importRoutes.get("/known", async (c) => {
   const needs = (r: (typeof results)[number]) => {
     if (r.import_checked_at || r.job_type === "inv_haul") return []; // INV hauls go lot to lot: no customer address or phone
     const m: string[] = [];
+    if (!r.serial.trim()) m.push("serial");
     if (!r.address.trim()) m.push("address");
     if (!r.phone.trim()) m.push("phone");
     if (r.job_type !== "repo" && r.job_type !== "attempted_repo" && r.job_type !== "inv_haul" && !(r.email ?? "").trim()) m.push("email");
@@ -102,6 +106,13 @@ importRoutes.post("/", async (c) => {
     const k = `${nameKey(baseCustomerName(e.customer_name))}|${nameKey(e.city)}`;
     if (!byName.has(k)) byName.set(k, e);
   }
+  // Placeholders from task emails have no city yet: match those on the name alone.
+  const byNameNoCity = new Map<string, Existing>();
+  for (const e of existing) {
+    if ((e.stage !== "pipeline" && e.stage !== "scheduled") || e.city.trim() || normSerialKey(e.serial)) continue;
+    const k = nameKey(baseCustomerName(e.customer_name));
+    if (!byNameNoCity.has(k)) byNameNoCity.set(k, e);
+  }
 
   const seen = new Set<string>();
   const matched = new Set<string>();
@@ -115,7 +126,7 @@ importRoutes.post("/", async (c) => {
     if (r.jobType === "inv_haul") return { ...r, status: "skipped", reason: r.notStarted ? "INV Haul in Not Started: ignored" : "INV Haul: add it on the calendar" };
     if (seen.has(key)) return { ...r, status: "duplicate_in_list", reason: "Listed twice" };
     seen.add(key);
-    const byNameHit = byName.get(`${nameKey(baseCustomerName(r.customerName))}|${nameKey(r.city)}`);
+    const byNameHit = byName.get(`${nameKey(baseCustomerName(r.customerName))}|${nameKey(r.city)}`) ?? byNameNoCity.get(nameKey(baseCustomerName(r.customerName)));
     // A name match only counts when the lots don't disagree (two buildings, two lots = two jobs) and, if both have
     // serials, the serials are the same building.
     // A shop build renamed to "Moody Shop Build" is still the same task as NetSuite's "South Fulton" (or Toccoa, Mize) one.
@@ -172,7 +183,7 @@ importRoutes.post("/", async (c) => {
   for (const u of updates) {
     const cols = Object.keys(u.fills);
     // Only fill columns that are still blank, in case someone edited the job since the preview.
-    const guards = cols.map((k) => (k === "balance_cents" ? "balance_cents IS NULL" : `${k} = ''`)).join(" AND ");
+    const guards = cols.map((k) => (k === "balance_cents" ? "balance_cents IS NULL" : k === "customer_name" ? "instr(customer_name, '|') = 0" : `${k} = ''`)).join(" AND ");
     const extra = cols.includes("address") || cols.includes("city") ? ", geo_status = 'none', lat = NULL, lng = NULL" : "";
     stmts.push(
       c.env.DB.prepare(`UPDATE jobs SET ${cols.map((k) => `${k} = ?`).join(", ")}${extra}, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND ${guards}`)

@@ -16,6 +16,7 @@ import { notifyRoutes } from "./routes/notify";
 import { inventoryRoutes, writeMissingListings } from "./routes/inventory";
 import { daysOffRoutes } from "./routes/days-off";
 import { sendNoteReminders } from "./routes/scheduling-notes";
+import { handleTaskEmail } from "./task-email";
 import { retryTakeDowns, sweepInventoryTasks } from "./inventory";
 import { serveStatic } from "./static";
 import { rollOverMissedJobs } from "./rollover";
@@ -72,6 +73,10 @@ export default {
   // Nightly (just after midnight Central): unsubmitted jobs from past days go back to the pipeline.
   // Friday 11:59 PM Central (04:59 or 05:59 UTC Saturday, by daylight saving): the weekly driver payout. It runs once per Friday;
   // the nightly run catches it up if it was missed.
+  // NetSuite task emails forwarded to tasks@midsouthsheds.com: add a placeholder job.
+  async email(message: ForwardableEmailMessage, env: Env) {
+    await handleTaskEmail(message, env).catch((e) => console.error("task email", e));
+  },
   scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
     if (event.cron === "10 6 * * *") ctx.waitUntil(rollOverMissedJobs(env).then((n) => console.log(`rolled ${n} missed jobs back to the pipeline`)));
     if (event.cron === "5 14 * * *") { ctx.waitUntil(sendNoteReminders(env).then((n) => n && console.log(`texted ${n} reminders`)).catch((e) => console.error("reminders failed", e))); ctx.waitUntil(writeMissingListings(env).then((n) => n && console.log(`wrote ${n} listings`)).catch((e) => console.error("listings failed", e))); ctx.waitUntil(sweepInventoryTasks(env).then(() => retryTakeDowns(env)).catch((e) => console.error("take-downs failed", e))); ctx.waitUntil(catchUpNotify(env).then((n) => console.log(`messaged ${n} customers`)).catch((e) => console.error("notify failed", e))); return; }
