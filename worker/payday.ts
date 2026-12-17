@@ -57,7 +57,7 @@ export async function payJobs(db: D1Database, where: string, binds: unknown[], k
     const team = !!r.helper_driver_id;
     const share = (driverId: string | null, rates: { haulPct: number | null; repoPct: number | null }, paidAt: string | null, payCents: number | null,
       payBasis: string | null, override: number | null) => {
-      const live = driverPay({ jobType, keptPaidInFull: r.kept_paid_in_full === null ? null : !!r.kept_paid_in_full, escortCents: r.escort_cents, team }, mine, rates);
+      const live = driverPay({ jobType, keptPaidInFull: r.kept_paid_in_full === null ? null : !!r.kept_paid_in_full, escortCents: r.escort_cents, team, collectedCents: r.collected_cents }, mine, rates);
       const frozen = paidAt && payCents !== null;
       const edited = override !== null;
       const calcCents = driverId ? live.cents : null;

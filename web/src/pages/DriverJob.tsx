@@ -233,8 +233,9 @@ export function DriverJobPage() {
 
       {ask.amountGiven && (
         <div className="field">
-          <label htmlFor="given">How much was given ($)</label>
-          <input id="given" value={a.collected} disabled={!editable} inputMode="decimal" placeholder="e.g. 300" onChange={(e) => setA({ ...a, collected: e.target.value.replace(/[^\d.]/g, "") })} onBlur={save} />
+          <label htmlFor="given">Amount paid ($)</label>
+          <input id="given" value={a.collected} disabled={!editable} inputMode="decimal" placeholder="What the customer paid, e.g. 300" onChange={(e) => setA({ ...a, collected: e.target.value.replace(/[^\d.]/g, "") })} onBlur={save} />
+          <div className="muted small">Your pay for this move is based on this amount.</div>
         </div>
       )}
 

@@ -20,11 +20,11 @@ const pct = (c: number, p: number) => Math.round((c * p) / 100);
  * - Hauls (New, Used, Shop Build, INV Haul): haul % of the expense.
  * - Repo: repo % of the expense, not counting escort fees or the separate $50 fuel line.
  * - Attempted repo: nothing, unless the customer paid to keep the building: then half of that charge.
- * - Private moves: nothing (not expensed).
+ * - Private moves: haul % of the amount the customer paid (they aren't expensed).
  * cents is null when the driver's rate hasn't been set.
  */
 export function driverPay(
-  job: { jobType: JobType; keptPaidInFull: boolean | null; escortCents: number | null; team?: boolean },
+  job: { jobType: JobType; keptPaidInFull: boolean | null; escortCents: number | null; team?: boolean; collectedCents?: number | null },
   lines: PayLine[],
   rates: PayRates,
 ): PayResult {
@@ -49,7 +49,11 @@ export function driverPay(
     return { cents: pct(base, KEPT_BUILDING_DRIVER_PCT), basis: `Half of ${usd(base)} (customer paid to keep the building)${team}` };
   }
   if (job.jobType === "delivery_attempt") return { cents: 0, basis: "Delivery attempts don't pay" };
-  return { cents: 0, basis: "Private moves aren't paid through here" };
+  // Private move: the driver's haul % of what the customer paid.
+  if (rates.haulPct === null) return { cents: null, basis: "Haul pay rate not set (Team page)" };
+  if (!job.collectedCents) return { cents: 0, basis: "No amount paid entered" };
+  const paid = half(job.collectedCents);
+  return { cents: pct(paid, rates.haulPct), basis: `${rates.haulPct}% of ${usd(paid)} paid${team}` };
 }
 
 /** Miles driven from odometer readings (sorted by date); ignores readings that go backwards. */

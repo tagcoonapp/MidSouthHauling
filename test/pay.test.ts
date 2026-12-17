@@ -35,6 +35,11 @@ describe("driver pay", () => {
     expect(a.basis).toContain("team haul");
     expect(driverPay(job("new", { team: true }), [main(48475)], jacob).cents).toBe(6060); // 25% of 242.38
   });
+  it("private moves pay the haul % of the amount paid", () => {
+    expect(driverPay(job("private_move", { collectedCents: 40000 }), [], jacob).cents).toBe(10000);
+    expect(driverPay(job("private_move", { collectedCents: 40000, team: true }), [], cason).cents).toBe(7000);
+    expect(driverPay(job("private_move", { collectedCents: null }), [], jacob).cents).toBe(0);
+  });
   it("pays nothing on an attempted repo", () => {
     expect(driverPay(job("attempted_repo", { keptPaidInFull: false }), [main(5000)], cason).cents).toBe(0);
     expect(driverPay(job("attempted_repo"), [main(5000)], cason).cents).toBe(0);

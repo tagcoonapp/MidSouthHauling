@@ -142,7 +142,7 @@ function PendingCard({ job: j }: { job: OfficeJob }) {
           {(j.collectCents !== null || j.jobType === "private_move") && (
             <div className={`check ${j.collectCents === null || (j.collectedCents ?? 0) >= j.collectCents ? "ok" : "warn"} mt`}>
               💵 <div>
-                {j.jobType === "private_move" ? <><b>Customer gave {money(j.collectedCents ?? 0) === "Paid" ? "$0.00" : money(j.collectedCents ?? 0)}.</b> Recorded only, no expense.</>
+                {j.jobType === "private_move" ? <PrivateMovePaid job={j} onSave={(v) => patch.mutate({ collected: v })} />
                 : <><b>Collected {j.collectedCents === null ? "nothing entered" : money(j.collectedCents) === "Paid" ? "$0.00" : money(j.collectedCents)}</b> of {money(j.collectCents)} due{j.collectedMethod ? ` · ${j.collectedMethod}` : ""}{j.collectedRef ? ` · ${j.collectedRef}` : ""}.</>}
               </div>
             </div>
@@ -302,6 +302,21 @@ function PhotoReadBox({ job }: { job: OfficeJob }) {
         </dl>
       )}
       <ErrorText error={reread.error} />
+    </div>
+  );
+}
+
+/** Private move: what the customer paid. Not expensed; the driver's haul % is paid on this amount. */
+function PrivateMovePaid({ job, onSave }: { job: OfficeJob; onSave: (v: string | null) => void }) {
+  const saved = job.collectedCents === null ? "" : (job.collectedCents / 100).toFixed(2);
+  const [v, setV] = useState(saved);
+  return (
+    <div>
+      <label className="small"><b>Amount paid ($)</b>
+        <input value={v} inputMode="decimal" placeholder="0.00" style={{ maxWidth: 160, marginLeft: 8, display: "inline-block" }}
+          onChange={(e) => setV(e.target.value.replace(/[^\d.]/g, ""))} onBlur={() => v !== saved && onSave(v === "" ? null : v)} />
+      </label>
+      <div className="muted small">Not expensed. The driver gets their haul % of this amount.</div>
     </div>
   );
 }
