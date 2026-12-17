@@ -329,3 +329,5 @@ html[data-theme="dark"], :where(:root[data-theme="dark"]) body { background: var
 :where(:root[data-theme="dark"]) .day.off h3, :where(:root[data-theme="dark"]) .day.off .day-menu-btn { color: #d0d5dd; }
 :where(:root[data-theme="dark"]) .day-off-note { background: #ffffff14; color: #fff; }
 :where(:root[data-theme="dark"]) .day-off-card { background: repeating-linear-gradient(135deg, #000 0 12px, #0c0c0d 12px 24px); border-color: #000; color: #fff; }
+:where(:root[data-theme="dark"]) .reminder-banner { border: 2px solid #eab308; background: #312e14; }
+:where(:root[data-theme="dark"]) .reminder-item { background: var(--card); }

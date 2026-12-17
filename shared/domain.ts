@@ -434,6 +434,9 @@ export interface SchedulingNote {
   doneBy: string | null;
   jobStage: string | null;
   jobDate: string | null;
+  /** Remind the office on this day (YYYY-MM-DD): a text that morning and a banner on the Schedule page until it's done. */
+  remindOn?: string | null;
+  remindedAt?: string | null;
 }
 
 /** Open scheduling notes that belong to a job: linked to it, or written for the same customer name. */

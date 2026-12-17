@@ -30,10 +30,11 @@ export function AddSchedulingNote({ jobs, fixedJob, onAdded }: { jobs: OfficeJob
   const qc = useQueryClient();
   const [name, setName] = useState("");
   const [text, setText] = useState("");
+  const [remindOn, setRemindOn] = useState("");
   const match = fixedJob ?? jobs.find((j) => j.customerName.toLowerCase() === name.trim().toLowerCase());
   const add = useMutation({
-    mutationFn: () => api.post("/scheduling-notes", { jobId: match?.id ?? null, customerName: fixedJob ? fixedJob.customerName : name, text }),
-    onSuccess: () => { setName(""); setText(""); qc.invalidateQueries({ queryKey: ["scheduling-notes"] }); onAdded?.(); },
+    mutationFn: () => api.post("/scheduling-notes", { jobId: match?.id ?? null, customerName: fixedJob ? fixedJob.customerName : name, text, remindOn: remindOn || null }),
+    onSuccess: () => { setName(""); setText(""); setRemindOn(""); qc.invalidateQueries({ queryKey: ["scheduling-notes"] }); onAdded?.(); },
   });
   return (
     <form className="form" onSubmit={(e) => { e.preventDefault(); add.mutate(); }}>
@@ -47,8 +48,11 @@ export function AddSchedulingNote({ jobs, fixedJob, onAdded }: { jobs: OfficeJob
       <label>Note
         <textarea rows={2} value={text} onChange={(e) => setText(e.target.value)} placeholder="e.g. Customer won't be ready for delivery until the 12th" required />
       </label>
+      <label>Remind me on <span className="muted small">(optional: texts the office phone that morning and shows on the Schedule page until it's done)</span>
+        <input type="date" value={remindOn} onChange={(e) => setRemindOn(e.target.value)} style={{ maxWidth: 200 }} />
+      </label>
       <ErrorText error={add.error} />
-      <div className="row-end"><button className="btn pri small" disabled={add.isPending || !text.trim() || (!fixedJob && !name.trim())}>Add note</button></div>
+      <div className="row-end"><button className="btn pri small" disabled={add.isPending || !text.trim() || (!fixedJob && !name.trim())}>{remindOn ? "Add reminder" : "Add note"}</button></div>
     </form>
   );
 }
@@ -90,7 +94,7 @@ export function SchedulingNotes() {
                 {list.map((n) => (
                   <tr key={n.id} style={{ opacity: n.doneAt ? 0.55 : 1 }}>
                     <td><b>{baseCustomerName(n.customerName)}</b>{n.customerName.includes("|") && <div className="muted small">{n.customerName.split("|")[1]!.trim()}</div>}</td>
-                    <td style={{ maxWidth: 420 }}>{n.text}</td>
+                    <td style={{ maxWidth: 420 }}>{n.text}{n.remindOn && <div className="small" style={{ marginTop: 4 }}>⏰ Remind {fmtDay(n.remindOn, { weekday: "short", month: "short", day: "numeric" })}{n.remindedAt ? " · texted" : ""}</div>}</td>
                     <td className="small">{n.author}<div className="muted">{fmtDateTime(n.createdAt)}</div></td>
                     <td className="small">{n.jobStage === "pipeline" ? "Pipeline" : n.jobDate ? fmtDay(n.jobDate) : n.jobStage ?? <span className="muted">by name</span>}</td>
                     <td><label className="checkbox small"><input type="checkbox" checked={!!n.doneAt} onChange={(e) => done.mutate({ id: n.id, done: e.target.checked })} />{n.doneAt ? n.doneBy ?? "Done" : ""}</label></td>
@@ -103,6 +107,31 @@ export function SchedulingNotes() {
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Schedule page: reminders due today or earlier that aren't done yet. */
+export function DueReminders() {
+  const qc = useQueryClient();
+  const due = useQuery({ queryKey: ["scheduling-notes", "due"], queryFn: () => api.get<SchedulingNote[]>("/scheduling-notes/due"), refetchInterval: 300_000 });
+  const done = useMutation({
+    mutationFn: (id: string) => api.patch(`/scheduling-notes/${id}`, { done: true }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["scheduling-notes"] }),
+  });
+  if (!due.data?.length) return null;
+  return (
+    <div className="reminder-banner">
+      <b>⏰ {due.data.length} reminder{due.data.length === 1 ? "" : "s"} for today</b>
+      {due.data.map((n) => (
+        <div key={n.id} className="reminder-item">
+          <div>
+            <b>{baseCustomerName(n.customerName)}</b>{n.jobDate ? <span className="muted small"> · on the calendar {fmtDay(n.jobDate, { weekday: "short", month: "short", day: "numeric" })}</span> : null}
+            <div>{n.text}</div>
+          </div>
+          <button className="btn small pri" disabled={done.isPending} onClick={() => done.mutate(n.id)}>✓ Done</button>
+        </div>
+      ))}
     </div>
   );
 }

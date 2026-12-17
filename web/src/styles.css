@@ -833,3 +833,5 @@ label.btn { cursor: pointer; }
 .day.off h3, .day.off .day-menu-btn { color: #d0d5dd; }
 .day-off-note { margin: 4px 0 6px; padding: 6px 8px; border-radius: 8px; background: #ffffff14; color: #fff; font-weight: 700; font-size: 13px; text-align: center; }
 .day-off-card { background: repeating-linear-gradient(135deg, #000 0 12px, #0c0c0d 12px 24px); border-color: #000; color: #fff; font-weight: 700; text-align: center; padding: 14px; margin: 8px 14px; }
+.reminder-banner { margin: 0 0 12px; padding: 12px 14px; border: 2px solid #eab308; border-radius: var(--radius); background: #fefce8; }
+.reminder-item { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--card); }
