@@ -837,3 +837,4 @@ label.btn { cursor: pointer; }
 .reminder-item { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--card); }
 .attempt-btn { width: 100%; border: 2px solid var(--bad); color: var(--bad); }
 .attempt-note { padding: 10px 12px; border-radius: 8px; background: #fef3f2; border: 1px solid #fecdca; margin-bottom: 8px; }
+.missed-banner { border-color: var(--pri); background: var(--tint); }

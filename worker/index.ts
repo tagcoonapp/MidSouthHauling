@@ -15,11 +15,12 @@ import { accountingRoutes, fuelRoutes, truckCostRoutes } from "./routes/accounti
 import { notifyRoutes } from "./routes/notify";
 import { inventoryRoutes, writeMissingListings } from "./routes/inventory";
 import { daysOffRoutes } from "./routes/days-off";
+import { missedRoutes } from "./routes/missed";
 import { sendNoteReminders } from "./routes/scheduling-notes";
 import { handleTaskEmail } from "./task-email";
 import { retryTakeDowns, sweepInventoryTasks } from "./inventory";
 import { serveStatic } from "./static";
-import { rollOverMissedJobs } from "./rollover";
+import { remindDriversToSubmit, rollOverMissedJobs } from "./rollover";
 import { runPayday } from "./payday";
 import { catchUpNotify } from "./notify";
 import type { Env } from "./env";
@@ -53,6 +54,7 @@ app.route("/accounting", accountingRoutes);
 app.route("/notify", notifyRoutes);
 app.route("/inventory", inventoryRoutes);
 app.route("/days-off", daysOffRoutes);
+app.route("/missed", missedRoutes);
 app.route("/jobs", jobRoutes);
 app.route("/photos", photoRoutes);
 app.route("/", listRoutes);
@@ -78,6 +80,8 @@ export default {
     await handleTaskEmail(message, env).catch((e) => console.error("task email", e));
   },
   scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
+    // 6 PM Central (23:01 or 00:01 UTC by daylight saving): text drivers who haven't sent today's jobs in.
+    if (event.cron === "1 23 * * *" || event.cron === "1 0 * * *") { ctx.waitUntil(remindDriversToSubmit(env).then((n) => n && console.log(`reminded ${n} drivers`)).catch((e) => console.error("driver reminders", e))); return; }
     if (event.cron === "10 6 * * *") ctx.waitUntil(rollOverMissedJobs(env).then((n) => console.log(`rolled ${n} missed jobs back to the pipeline`)));
     if (event.cron === "5 14 * * *") { ctx.waitUntil(sendNoteReminders(env).then((n) => n && console.log(`texted ${n} reminders`)).catch((e) => console.error("reminders failed", e))); ctx.waitUntil(writeMissingListings(env).then((n) => n && console.log(`wrote ${n} listings`)).catch((e) => console.error("listings failed", e))); ctx.waitUntil(sweepInventoryTasks(env).then(() => retryTakeDowns(env)).catch((e) => console.error("take-downs failed", e))); ctx.waitUntil(catchUpNotify(env).then((n) => console.log(`messaged ${n} customers`)).catch((e) => console.error("notify failed", e))); return; }
     ctx.waitUntil(runPayday(env).catch((e) => console.error("payday failed", e)));

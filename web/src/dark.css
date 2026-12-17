@@ -333,3 +333,4 @@ html[data-theme="dark"], :where(:root[data-theme="dark"]) body { background: var
 :where(:root[data-theme="dark"]) .reminder-item { background: var(--card); }
 :where(:root[data-theme="dark"]) .attempt-btn { border: 2px solid var(--bad); color: var(--bad); }
 :where(:root[data-theme="dark"]) .attempt-note { background: #2c1614; border: 1px solid #572a27; }
+:where(:root[data-theme="dark"]) .missed-banner { border-color: var(--pri); background: var(--tint); }

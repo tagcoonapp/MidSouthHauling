@@ -135,3 +135,24 @@ export function DueReminders() {
     </div>
   );
 }
+
+/** Schedule page: jobs that went back to the pipeline because the driver never sent them in (shown until "Got it"). */
+export function MissedJobsAlert() {
+  const qc = useQueryClient();
+  const missed = useQuery({ queryKey: ["missed"], queryFn: () => api.get<{ id: string; customerName: string; missedDate: string; detail: string | null }[]>("/missed"), refetchInterval: 300_000 });
+  const seen = useMutation({ mutationFn: () => api.post("/missed/seen"), onSuccess: () => qc.invalidateQueries({ queryKey: ["missed"] }) });
+  if (!missed.data?.length) return null;
+  return (
+    <div className="reminder-banner missed-banner">
+      <div className="row">
+        <b>↩ {missed.data.length} job{missed.data.length === 1 ? " wasn't" : "s weren't"} sent in, so {missed.data.length === 1 ? "it's" : "they're"} back in the pipeline</b>
+        <button className="btn small" disabled={seen.isPending} onClick={() => seen.mutate()}>Got it</button>
+      </div>
+      {missed.data.map((m) => (
+        <div key={m.id} className="small" style={{ marginTop: 6 }}>
+          <b>{baseCustomerName(m.customerName)}</b> · was scheduled {fmtDay(m.missedDate, { weekday: "short", month: "short", day: "numeric" })}{m.detail?.match(/\(([^)]+)\)/) ? ` with ${m.detail.match(/\(([^)]+)\)/)![1]}` : ""}
+        </div>
+      ))}
+    </div>
+  );
+}

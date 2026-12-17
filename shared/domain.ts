@@ -223,6 +223,8 @@ export interface TeamMember {
   payRepoPct?: number | null;
   /** Drivers: where the day starts and ends (office only). */
   homeAddress?: string;
+  /** Driver's cell, for the 6 PM "send your pictures" text. */
+  phone?: string;
   homeLat?: number | null;
   homeLng?: number | null;
   /** Office: confirms drivers' cash collections. */

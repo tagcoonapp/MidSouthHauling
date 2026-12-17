@@ -70,6 +70,7 @@ function PersonModal({ me, person, onClose }: { me: Me; person?: TeamMember; onC
   const [haul, setHaul] = useState(pctStr(person?.payHaulPct));
   const [repo, setRepo] = useState(pctStr(person?.payRepoPct));
   const [home, setHome] = useState(person?.homeAddress ?? "");
+  const [phone, setPhone] = useState(person?.phone ?? "");
   const [confirmsCash, setConfirmsCash] = useState(!!person?.confirmsCollections);
   const [seesInv, setSeesInv] = useState<number>(person?.seesInventory ?? 0);
   const save = useMutation({
@@ -77,11 +78,12 @@ function PersonModal({ me, person, onClose }: { me: Me; person?: TeamMember; onC
       const pay = role === "driver" ? {
         payHaulPct: haul.trim() === "" ? null : haul, payRepoPct: repo.trim() === "" ? null : repo,
         ...(home.trim() !== (person?.homeAddress ?? "") ? { homeAddress: home } : {}),
+        ...(phone.trim() !== (person?.phone ?? "") ? { phone } : {}),
       } : {};
       const office = role !== "driver" ? { confirmsCollections: confirmsCash, seesInventory: seesInv } : { seesInventory: seesInv };
       if (person) return api.patch(`/team/${person.id}`, { name, role, color: color || undefined, password: password || undefined, ...pay, ...office });
       const made = await api.post<TeamMember>("/team", { name, username, role, color: color || undefined, password });
-      if (role === "driver" && (haul || repo || home)) await api.patch(`/team/${made.id}`, pay);
+      if (role === "driver" && (haul || repo || home || phone)) await api.patch(`/team/${made.id}`, pay);
       if ((role !== "driver" && confirmsCash) || seesInv) await api.patch(`/team/${made.id}`, office);
       return made;
     },
@@ -121,6 +123,9 @@ function PersonModal({ me, person, onClose }: { me: Me; person?: TeamMember; onC
         )}
         {role === "driver" && (
           <>
+            <label>Cell phone (texted at 6 PM if they haven't sent in that day's jobs)
+              <input value={phone} inputMode="tel" placeholder="e.g. 256-555-0100" onChange={(e) => setPhone(e.target.value)} />
+            </label>
             <label>Home (where their day starts and ends, for Suggest schedule)
               <input value={home} placeholder="e.g. Weaver, AL or a street address" onChange={(e) => setHome(e.target.value)} />
             </label>

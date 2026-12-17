@@ -7,7 +7,7 @@ import { CallPill, ErrorText, JobTypePill, Modal } from "../components/bits";
 import { JobDrawer } from "./JobDrawer";
 import { JobMap } from "../components/JobMap";
 import { CALL_STATUS_LABELS, baseCustomerName, daysOnUs, isShopBuildLot, lotFromName, mapCategory, schedulingNotesFor, type CalendarNote, type CallStatus, type Lot, type SchedulingNote } from "../../../shared/domain";
-import { DueReminders, NotesWarning, useSchedulingNotes } from "./SchedulingNotes";
+import { DueReminders, MissedJobsAlert, NotesWarning, useSchedulingNotes } from "./SchedulingNotes";
 import { legFor, planMiles, roadMiles, suggestCandidates, suggestDay, type DistFn, type Leg, type Pt, type SuggestPriority } from "../../../shared/route";
 import { useRoadDist } from "../roadDist";
 import { centroid, useWeather, WeatherBadge, type WeatherArea } from "../weather";
@@ -432,6 +432,7 @@ export function Board({ me }: { me: Me }) {
           {CALL_STATUSES.map((s) => <CallPill key={s} status={s} />)}
         </span>
       </div>
+      {canEdit && <MissedJobsAlert />}
       {canEdit && <DueReminders />}
       <CashToConfirm me={me} />
       {newInquiries.length > 0 && (
