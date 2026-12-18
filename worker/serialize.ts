@@ -64,6 +64,8 @@ export interface JobRow {
   missed_helper_id?: string | null;
   missed_at?: string | null;
   missed_dismissed_at?: string | null;
+  sent_back_at?: string | null;
+  sent_back_reason?: string;
   lat?: number | null;
   lng?: number | null;
   geo_approx?: number;
@@ -96,6 +98,7 @@ export function lateUntil(r: JobRow): string | null {
 export function toDriverJob(r: JobRow, photos: PhotoRow[]): DriverJob {
   return {
     lateUntil: lateUntil(r),
+    sentBackReason: r.stage === "scheduled" && r.sent_back_at ? r.sent_back_reason ?? "" : null,
     missedDate: r.stage === "pipeline" ? r.missed_date ?? null : null,
     id: r.id,
     customerName: r.customer_name,

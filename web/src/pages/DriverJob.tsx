@@ -97,6 +97,9 @@ export function DriverJobPage() {
         </div>
       </header>
 
+      {job.sentBackReason && job.stage === "scheduled" && (
+        <div className="sent-back-box">↩ <b>Sent back by the office:</b> {job.sentBackReason}<div className="small">Fix it and submit again.</div></div>
+      )}
       {step === "info" && (
         <>
           <TeamHaulBanner crew={job.crew} me={me?.name} big />

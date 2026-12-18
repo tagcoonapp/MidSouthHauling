@@ -701,7 +701,7 @@ jobRoutes.post("/:id/submit", requirePermission("submitJobs"), async (c) => {
     ).bind(user.id, job.id).run();
     await logEvent(c.env.DB, job.id, user.id, "schedule", `Sent in late by ${user.name} (it was missed on ${job.missed_date})`);
   } else await c.env.DB.prepare(
-    "UPDATE jobs SET stage = 'submitted', submitted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND stage = 'scheduled'",
+    "UPDATE jobs SET stage = 'submitted', sent_back_at = NULL, submitted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND stage = 'scheduled'",
   )
     .bind(job.id)
     .run();
@@ -809,9 +809,11 @@ jobRoutes.post("/:id/send-back", requirePermission("approveExpenses"), async (c)
   if (!job) return c.json({ error: "Job not found." }, 404);
   if (job.stage !== "submitted") return c.json({ error: "Only submitted jobs can be sent back." }, 400);
   const b = await c.req.json().catch(() => ({}));
-  const reason = str(b.reason, 500) ?? "";
+  const reason = (str(b.reason, 500) ?? "").trim();
+  if (!reason) return c.json({ error: "Write why you're sending it back, so the driver knows what to fix." }, 400);
   await c.env.DB.prepare(
-    "UPDATE jobs SET stage = 'scheduled', submitted_at = NULL, office_notes = CASE WHEN ? = '' THEN office_notes ELSE ? END WHERE id = ?",
+    `UPDATE jobs SET stage = 'scheduled', submitted_at = NULL, sent_back_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), sent_back_reason = ?,
+       office_notes = ? WHERE id = ?`,
   )
     .bind(reason, `Sent back: ${reason}\n${job.office_notes}`.trim(), job.id)
     .run();
@@ -842,7 +844,13 @@ listRoutes.get("/my/missed", async (c) => {
      WHERE stage = 'pipeline' AND missed_dismissed_at IS NULL AND missed_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-7 days') AND (missed_driver_id = ? OR missed_helper_id = ?)
      ORDER BY missed_date`,
   ).bind(user.id, user.id).all<{ id: string; customer_name: string; missed_date: string; missed_at: string; stage: string; missed_dismissed_at: null }>();
-  return c.json(results.map((r) => ({ id: r.id, customerName: r.customer_name, missedDate: r.missed_date, lateUntil: lateUntil(r as unknown as JobRow) })));
+  const { results: back } = await c.env.DB.prepare(
+    `SELECT id, customer_name, scheduled_date, sent_back_reason FROM jobs WHERE stage = 'scheduled' AND sent_back_at IS NOT NULL AND (driver_id = ? OR helper_driver_id = ?) ORDER BY sent_back_at`,
+  ).bind(user.id, user.id).all<{ id: string; customer_name: string; scheduled_date: string | null; sent_back_reason: string }>();
+  return c.json([
+    ...back.map((r) => ({ id: r.id, kind: "sent_back", customerName: r.customer_name, missedDate: r.scheduled_date ?? "", reason: r.sent_back_reason, lateUntil: null })),
+    ...results.map((r) => ({ id: r.id, kind: "missed", customerName: r.customer_name, missedDate: r.missed_date, reason: "", lateUntil: lateUntil(r as unknown as JobRow) })),
+  ]);
 });
 
 /** The driver says they didn't do a missed job: the banner goes away and the office sees it in the history. */

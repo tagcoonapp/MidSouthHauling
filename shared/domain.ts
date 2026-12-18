@@ -244,6 +244,8 @@ export interface DriverJob {
   /** Rolled back unsubmitted: the driver can still send it in until this time. */
   lateUntil?: string | null;
   missedDate?: string | null;
+  /** The office sent it back to fix: why. */
+  sentBackReason?: string | null;
   id: string;
   customerName: string;
   address: string;

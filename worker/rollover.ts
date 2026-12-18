@@ -43,10 +43,10 @@ export async function remindDriversToSubmit(env: Env, now = new Date()): Promise
 export async function rollOverMissedJobs(env: Env): Promise<number> {
   const today = localToday(env.TIMEZONE);
   const { results } = await env.DB.prepare(
-    "SELECT j.id, j.scheduled_date, j.customer_name, u.name AS driver FROM jobs j LEFT JOIN users u ON u.id = j.driver_id WHERE j.stage = 'scheduled' AND j.scheduled_date < ? LIMIT 200",
+    "SELECT j.id, j.scheduled_date, j.customer_name, u.name AS driver FROM jobs j LEFT JOIN users u ON u.id = j.driver_id WHERE j.stage = 'scheduled' AND j.scheduled_date < ? AND j.sent_back_at IS NULL LIMIT 200",
   ).bind(today).all<{ id: string; scheduled_date: string; customer_name: string; driver: string | null }>();
   if (!results.length) return 0;
-  const inv = await env.DB.prepare("SELECT id FROM jobs WHERE stage = 'scheduled' AND scheduled_date < ? AND job_type = 'inv_haul'").bind(today).all<{ id: string }>();
+  const inv = await env.DB.prepare("SELECT id FROM jobs WHERE stage = 'scheduled' AND scheduled_date < ? AND job_type = 'inv_haul' AND sent_back_at IS NULL").bind(today).all<{ id: string }>();
   const invIds = new Set(inv.results.map((r) => r.id));
   await env.DB.batch(results.flatMap((r) => invIds.has(r.id) ? [
     // INV Hauls don't live in the pipeline: carry them to today for the same driver.

@@ -221,21 +221,36 @@ function MissedBanner() {
   const qc = useQueryClient();
   const q = useQuery({
     queryKey: ["my-missed"],
-    queryFn: () => api.get<{ id: string; customerName: string; missedDate: string; lateUntil: string | null }[]>("/my/missed"),
+    queryFn: () => api.get<{ id: string; kind: "missed" | "sent_back"; customerName: string; missedDate: string; reason: string; lateUntil: string | null }[]>("/my/missed"),
     refetchInterval: 120_000,
   });
   const notMine = useMutation({
     mutationFn: (id: string) => api.post(`/my/missed/${id}/not-mine`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["my-missed"] }),
   });
-  const list = q.data ?? [];
-  if (!list.length) return null;
+  const all = q.data ?? [];
+  if (!all.length) return null;
+  const back = all.filter((m) => m.kind === "sent_back");
+  const list = all.filter((m) => m.kind === "missed");
   const now = new Date().toISOString();
   const name = (n: string) => { const b = n.split("|")[0]!.trim(); const [last, first] = b.split(","); return first ? `${first.trim().split(" ")[0]} ${last!.trim()}`.toLowerCase().replace(/\b[a-z]/g, (m) => m.toUpperCase()) : b; };
   const days = [...new Set(list.map((m) => m.missedDate))].map((d) => fmtDay(d, { weekday: "long", month: "short", day: "numeric" }));
   return (
     <div className="missed-urgent" role="alert">
-      <div className="mu-head">🚨 {list.length} REPORT{list.length === 1 ? "" : "S"} NOT SENT IN</div>
+      {back.length > 0 && (
+        <>
+          <div className="mu-head">↩ {back.length} REPORT{back.length === 1 ? "" : "S"} SENT BACK TO FIX</div>
+          {back.map((m) => (
+            <div key={m.id} className="mu-job">
+              <div className="mu-name">{name(m.customerName)}{m.missedDate && <span> · {fmtDay(m.missedDate, { weekday: "short", month: "short", day: "numeric" })}</span>}</div>
+              <div className="mu-reason">Office says: “{m.reason}”</div>
+              <Link to={`/job/${m.id}`} className="mu-go">Fix it ›</Link>
+            </div>
+          ))}
+        </>
+      )}
+      {list.length > 0 && <>
+      <div className="mu-head" style={back.length ? { marginTop: 14 } : undefined}>🚨 {list.length} REPORT{list.length === 1 ? "" : "S"} NOT SENT IN</div>
       <div className="mu-sub">
         {list.length <= 3
           ? <>You didn't send in {list.map((m) => name(m.customerName)).join(" and ")} from {days.join(" and ")}.</>
@@ -257,6 +272,7 @@ function MissedBanner() {
           </div>
         );
       })}
+      </>}
     </div>
   );
 }

@@ -254,9 +254,13 @@ function PendingCard({ job: j }: { job: OfficeJob }) {
               ✓ {j.jobType === "private_move" ? "Approve (record only)" : `Approve ${d.lines.length ? (total / 100).toLocaleString("en-US", { style: "currency", currency: "USD" }) : ""}`}
             </button>
           )}
-          <div className="row-wrap mt">
-            <input placeholder="Reason, if sending back to the driver" value={reason} onChange={(e) => setReason(e.target.value)} style={{ flex: 1 }} />
-            <button className="btn" onClick={() => sendBack.mutate()}>Send back</button>
+          <div className="send-back mt">
+            <label className="small"><b>Send back to the driver</b> <span className="muted">(they see this reason in red at the top of their app)</span>
+              <textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="What needs fixing? e.g. Need a photo of the serial tag" />
+            </label>
+            <div className="row-end" style={{ marginTop: 6 }}>
+              <button className="btn" disabled={!reason.trim() || sendBack.isPending} onClick={() => sendBack.mutate()}>{sendBack.isPending ? "Sending back…" : "↩ Send back"}</button>
+            </div>
           </div>
           <div className="row-end mt">
             <button className="btn danger small" disabled={remove.isPending}

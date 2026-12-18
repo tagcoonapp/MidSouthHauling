@@ -338,3 +338,4 @@ html[data-theme="dark"], :where(:root[data-theme="dark"]) body { background: var
 :where(:root[data-theme="dark"]) .mu-job { background: #00000033; }
 :where(:root[data-theme="dark"]) .mu-go { background: rgb(255 255 255); color: rgb(180 35 24) !important; }
 :where(:root[data-theme="dark"]) .mu-not { border: 1px solid #ffffff88; background: none; color: #fff; }
+:where(:root[data-theme="dark"]) .sent-back-box { background: rgb(180 35 24); color: #fff; }
