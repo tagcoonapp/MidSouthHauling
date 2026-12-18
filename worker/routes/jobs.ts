@@ -29,7 +29,7 @@ import { NOTE_SELECT, endOfDay, toNote } from "./notes";
 import { newId, requirePermission } from "../auth";
 import { addDays, isIsoDate, localToday } from "../dates";
 import type { AppEnv, SessionUser } from "../env";
-import { toDriverJob, toOfficeJob, type JobRow, type PhotoRow } from "../serialize";
+import { lateUntil, toDriverJob, toOfficeJob, type JobRow, type PhotoRow } from "../serialize";
 import { notifyLater } from "../notify";
 import { inventoryOnExpense, inventoryOnJobDeleted, inventoryOnTasks } from "../inventory";
 import { ctxOf } from "./import";
@@ -71,8 +71,16 @@ function driverLogCutoffIso(): string {
 }
 
 /** Can this user see this job at all? Office roles see everything; drivers only their own scheduled work, for 60 days after submitting. */
+/** A driver whose job rolled back unsubmitted can still open and send it in for 48 hours (until they say they didn't do it). */
+function lateFor(user: SessionUser, job: JobRow): boolean {
+  if (user.role !== "driver" || (job.missed_driver_id !== user.id && job.missed_helper_id !== user.id)) return false;
+  const until = lateUntil(job);
+  return !!until && until > new Date().toISOString();
+}
+
 function canSee(user: SessionUser, job: JobRow): boolean {
   if (permissionsFor(user.role).viewAllDrivers) return true;
+  if (lateFor(user, job)) return true;
   if ((job.driver_id !== user.id && job.helper_driver_id !== user.id) || job.stage === "pipeline") return false;
   if (job.submitted_at && job.submitted_at < driverLogCutoffIso()) return false;
   return true;
@@ -80,6 +88,7 @@ function canSee(user: SessionUser, job: JobRow): boolean {
 
 /** May this user add photos/notes and submit? The assigned driver, or the scheduler on anyone's job. Locked once approved. */
 function canWork(user: SessionUser, job: JobRow): boolean {
+  if (lateFor(user, job)) return true;
   if (job.stage !== "scheduled" && job.stage !== "submitted") return false;
   if (user.role === "scheduler") return true;
   return user.role === "driver" && (job.driver_id === user.id || job.helper_driver_id === user.id);
@@ -673,7 +682,8 @@ jobRoutes.post("/:id/submit", requirePermission("submitJobs"), async (c) => {
   const user = c.get("user");
   const job = await getJob(c.env.DB, c.req.param("id"));
   if (!job || !canSee(user, job)) return c.json({ error: "Job not found." }, 404);
-  if (job.stage !== "scheduled" || !canWork(user, job)) return c.json({ error: "This job was already submitted." }, 400);
+  const late = lateFor(user, job);
+  if ((job.stage !== "scheduled" && !late) || !canWork(user, job)) return c.json({ error: job.stage === "pipeline" ? "The 48 hours to send this in are up. Call the office." : "This job was already submitted." }, 400);
   const missing = missingDriverAnswers({
     jobType: job.job_type as JobType, reportedCustomerName: job.reported_customer_name, miles: job.miles, lotTakenTo: job.lot_taken_to,
     collectCents: amountToCollect(job.job_type as JobType, job.balance_cents), collectedCents: job.collected_cents, collectedMethod: job.collected_method,
@@ -682,7 +692,15 @@ jobRoutes.post("/:id/submit", requirePermission("submitJobs"), async (c) => {
     attemptReason: job.attempt_reason ?? "",
   });
   if (missing.length) return c.json({ error: `Fill in: ${missing.join(", ")}.`, missing }, 400);
-  await c.env.DB.prepare(
+  if (late) {
+    // Sent in late: back on the driver(s) and the day it was done, then submitted as usual.
+    await c.env.DB.prepare(
+      `UPDATE jobs SET stage = 'submitted', driver_id = COALESCE(missed_driver_id, ?), helper_driver_id = missed_helper_id, scheduled_date = missed_date,
+         missed_seen_at = COALESCE(missed_seen_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+         submitted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND stage = 'pipeline'`,
+    ).bind(user.id, job.id).run();
+    await logEvent(c.env.DB, job.id, user.id, "schedule", `Sent in late by ${user.name} (it was missed on ${job.missed_date})`);
+  } else await c.env.DB.prepare(
     "UPDATE jobs SET stage = 'submitted', submitted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND stage = 'scheduled'",
   )
     .bind(job.id)
@@ -816,6 +834,27 @@ jobRoutes.post("/:id/entered", requirePermission("approveExpenses"), async (c) =
 
 
 /** A driver's own schedule for a date range. Never includes pipeline jobs or other drivers. */
+/** The driver's jobs that rolled back unsubmitted and still need them (for the urgent banner). */
+listRoutes.get("/my/missed", async (c) => {
+  const user = c.get("user");
+  const { results } = await c.env.DB.prepare(
+    `SELECT id, customer_name, missed_date, missed_at, stage, missed_dismissed_at FROM jobs
+     WHERE stage = 'pipeline' AND missed_dismissed_at IS NULL AND missed_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-7 days') AND (missed_driver_id = ? OR missed_helper_id = ?)
+     ORDER BY missed_date`,
+  ).bind(user.id, user.id).all<{ id: string; customer_name: string; missed_date: string; missed_at: string; stage: string; missed_dismissed_at: null }>();
+  return c.json(results.map((r) => ({ id: r.id, customerName: r.customer_name, missedDate: r.missed_date, lateUntil: lateUntil(r as unknown as JobRow) })));
+});
+
+/** The driver says they didn't do a missed job: the banner goes away and the office sees it in the history. */
+listRoutes.post("/my/missed/:id/not-mine", async (c) => {
+  const user = c.get("user");
+  const job = await getJob(c.env.DB, c.req.param("id"));
+  if (!job || (job.missed_driver_id !== user.id && job.missed_helper_id !== user.id)) return c.json({ error: "Job not found." }, 404);
+  await c.env.DB.prepare("UPDATE jobs SET missed_dismissed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), missed_seen_at = NULL WHERE id = ?").bind(job.id).run();
+  await logEvent(c.env.DB, job.id, user.id, "schedule", `${user.name} says they didn't do this job (it was on their calendar ${job.missed_date})`);
+  return c.json({ ok: true });
+});
+
 listRoutes.get("/my/schedule", async (c) => {
   await rollOverMissedJobs(c.env);
   const user = c.get("user");

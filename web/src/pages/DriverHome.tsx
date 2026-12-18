@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import type { CalendarNote, DriverJob, Me } from "../../../shared/domain";
 import { api } from "../api";
@@ -38,6 +38,7 @@ export function DriverShell({ me, children }: { me: Me; children: React.ReactNod
         <NavLink to="/fuel">Fuel</NavLink>
         {me.inventory && <NavLink to="/inventory">Inventory</NavLink>}
       </nav>
+      <MissedBanner />
       {children}
     </div>
   );
@@ -211,6 +212,51 @@ function LogTab() {
         ) : null,
       )}
       <p className="muted small pad">Jobs older than 60 days drop off this list.</p>
+    </div>
+  );
+}
+
+/** Urgent: jobs the driver didn't send in, rolled back to the pipeline. Stays until each is sent in or they say they didn't do it. */
+function MissedBanner() {
+  const qc = useQueryClient();
+  const q = useQuery({
+    queryKey: ["my-missed"],
+    queryFn: () => api.get<{ id: string; customerName: string; missedDate: string; lateUntil: string | null }[]>("/my/missed"),
+    refetchInterval: 120_000,
+  });
+  const notMine = useMutation({
+    mutationFn: (id: string) => api.post(`/my/missed/${id}/not-mine`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["my-missed"] }),
+  });
+  const list = q.data ?? [];
+  if (!list.length) return null;
+  const now = new Date().toISOString();
+  const name = (n: string) => { const b = n.split("|")[0]!.trim(); const [last, first] = b.split(","); return first ? `${first.trim().split(" ")[0]} ${last!.trim()}`.toLowerCase().replace(/\b[a-z]/g, (m) => m.toUpperCase()) : b; };
+  const days = [...new Set(list.map((m) => m.missedDate))].map((d) => fmtDay(d, { weekday: "long", month: "short", day: "numeric" }));
+  return (
+    <div className="missed-urgent" role="alert">
+      <div className="mu-head">🚨 {list.length} REPORT{list.length === 1 ? "" : "S"} NOT SENT IN</div>
+      <div className="mu-sub">
+        {list.length <= 3
+          ? <>You didn't send in {list.map((m) => name(m.customerName)).join(" and ")} from {days.join(" and ")}.</>
+          : <>You didn't send in {list.length} jobs.</>} Send {list.length === 1 ? "it" : "them"} now. You have 48 hours.
+      </div>
+      {list.map((m) => {
+        const open = !!m.lateUntil && m.lateUntil > now;
+        const left = m.lateUntil ? Math.max(0, Math.round((Date.parse(m.lateUntil) - Date.now()) / 3_600_000)) : 0;
+        return (
+          <div key={m.id} className="mu-job">
+            <div className="mu-name">{name(m.customerName)} <span>· {fmtDay(m.missedDate, { weekday: "short", month: "short", day: "numeric" })}</span></div>
+            {open
+              ? <Link to={`/job/${m.id}`} className="mu-go">Send it in now ›<small>{left} hour{left === 1 ? "" : "s"} left</small></Link>
+              : <a href="tel:2563993562" className="mu-go">48 hours are up: call the office ›</a>}
+            <button className="mu-not" disabled={notMine.isPending}
+              onClick={() => confirm(`You didn't do the ${name(m.customerName)} job? The office will be told.`) && notMine.mutate(m.id)}>
+              I didn't do this job
+            </button>
+          </div>
+        );
+      })}
     </div>
   );
 }

@@ -241,6 +241,9 @@ export interface Photo {
 
 /** What a driver may see about a job. Deliberately has no money fields. */
 export interface DriverJob {
+  /** Rolled back unsubmitted: the driver can still send it in until this time. */
+  lateUntil?: string | null;
+  missedDate?: string | null;
   id: string;
   customerName: string;
   address: string;

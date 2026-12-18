@@ -8,7 +8,7 @@ missedRoutes.use("*", requirePermission("editSchedule"));
 
 missedRoutes.get("/", async (c) => {
   const { results } = await c.env.DB.prepare(
-    `SELECT j.id, j.customer_name AS customerName, j.missed_date AS missedDate, j.job_type AS jobType,
+    `SELECT j.id, j.customer_name AS customerName, j.missed_date AS missedDate, j.job_type AS jobType, j.missed_dismissed_at AS notMineAt,
        (SELECT detail FROM job_events e WHERE e.job_id = j.id AND e.kind = 'schedule' AND e.detail LIKE 'Not submitted%' ORDER BY e.created_at DESC LIMIT 1) AS detail
      FROM jobs j WHERE j.missed_seen_at IS NULL AND j.missed_date IS NOT NULL AND j.stage = 'pipeline' ORDER BY j.missed_date`,
   ).all();

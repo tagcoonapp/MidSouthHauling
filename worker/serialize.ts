@@ -60,6 +60,10 @@ export interface JobRow {
   at_moody_at?: string | null;
   at_moody_by_name?: string | null;
   missed_date?: string | null;
+  missed_driver_id?: string | null;
+  missed_helper_id?: string | null;
+  missed_at?: string | null;
+  missed_dismissed_at?: string | null;
   lat?: number | null;
   lng?: number | null;
   geo_approx?: number;
@@ -81,8 +85,18 @@ function photosFor(rows: PhotoRow[], jobId: string): Photo[] {
  * The driver's view of a job. Built field by field (never by spreading the row)
  * so a new money column can never leak to drivers by accident.
  */
+/** Hours a driver has to still send in a job that rolled back to the pipeline unsubmitted. */
+export const LATE_SUBMIT_HOURS = 48;
+/** When the late window closes for a rolled-back job (null if it isn't one). */
+export function lateUntil(r: JobRow): string | null {
+  if (r.stage !== "pipeline" || !r.missed_at || r.missed_dismissed_at) return null;
+  return new Date(Date.parse(r.missed_at) + LATE_SUBMIT_HOURS * 3_600_000).toISOString();
+}
+
 export function toDriverJob(r: JobRow, photos: PhotoRow[]): DriverJob {
   return {
+    lateUntil: lateUntil(r),
+    missedDate: r.stage === "pipeline" ? r.missed_date ?? null : null,
     id: r.id,
     customerName: r.customer_name,
     address: r.address,

@@ -71,7 +71,8 @@ export function DriverJobPage() {
   if (q.isError) return <div className="pad">This job isn't available. <Link to="/">Back</Link></div>;
   if (!q.data) return <div className="pad muted">Loading…</div>;
   const job = q.data;
-  const editable = job.stage === "scheduled" || job.stage === "submitted";
+  const late = job.stage === "pipeline" && !!job.lateUntil && job.lateUntil > new Date().toISOString();
+  const editable = job.stage === "scheduled" || job.stage === "submitted" || late;
   const tel = job.phone.replace(/[^\d+]/g, "");
   const ask = DRIVER_QUESTIONS[job.jobType];
   const milesNum = a.miles.trim() === "" ? null : Number(a.miles);
@@ -148,7 +149,7 @@ export function DriverJobPage() {
 
           <div className="pad-x" style={{ paddingBottom: 28 }}>
             <button className="btn pri big" style={{ width: "100%" }} onClick={() => { setStep("expense"); window.scrollTo(0, 0); }}>
-              {job.stage === "scheduled" ? "Send expense ›" : job.stage === "submitted" ? "View or fix expense ›" : "View expense ›"}
+              {job.stage === "scheduled" || late ? "Send expense ›" : job.stage === "submitted" ? "View or fix expense ›" : "View expense ›"}
             </button>
             {job.stage === "submitted" && <div className="ok-box mt">✓ Submitted. Waiting for the office to approve.</div>}
             {job.stage === "approved" && <div className="ok-box mt">✓ Approved by the office.</div>}
@@ -274,7 +275,7 @@ export function DriverJobPage() {
       <div className="pad-x" style={{ paddingBottom: 28 }}>
         <ErrorText error={work.error || submit.error} />
         {editable && unsaved && <div className="muted small" style={{ marginBottom: 8 }}>Not saved yet. Tap outside the box or submit to save.</div>}
-        {job.stage === "scheduled" && (
+        {(job.stage === "scheduled" || late) && (
           <>
             {missing.length > 0 && <div className="muted small" style={{ marginBottom: 8 }}>Still need: {missing.join(", ")}.</div>}
             <button

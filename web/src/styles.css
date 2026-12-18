@@ -838,3 +838,17 @@ label.btn { cursor: pointer; }
 .attempt-btn { width: 100%; border: 2px solid var(--bad); color: var(--bad); }
 .attempt-note { padding: 10px 12px; border-radius: 8px; background: #fef3f2; border: 1px solid #fecdca; margin-bottom: 8px; }
 .missed-banner { border-color: var(--pri); background: var(--tint); }
+
+/* Driver: jobs not sent in (urgent) */
+.missed-urgent { margin: 12px 14px; padding: 14px; border-radius: 14px; background: rgb(180 35 24); color: #fff; border: 3px solid #ff6b5e;
+  box-shadow: 0 0 0 0 #ff6b5e88; animation: mu-pulse 1.6s ease-in-out infinite; }
+@keyframes mu-pulse { 50% { box-shadow: 0 0 0 8px #ff6b5e00; border-color: #fff; } }
+.mu-head { font-size: 19px; font-weight: 900; letter-spacing: .3px; }
+.mu-sub { margin-top: 4px; font-size: 14.5px; line-height: 1.35; }
+.mu-job { margin-top: 10px; padding: 10px; border-radius: 10px; background: #00000033; }
+.mu-name { font-weight: 800; font-size: 16px; }
+.mu-name span { font-weight: 500; opacity: .85; font-size: 13px; }
+.mu-go { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; padding: 13px 14px; border-radius: 10px;
+  background: rgb(255 255 255); color: rgb(180 35 24) !important; font-weight: 900; font-size: 17px; text-decoration: none; }
+.mu-go small { font-size: 12px; font-weight: 700; opacity: .8; }
+.mu-not { margin-top: 8px; width: 100%; padding: 8px; border-radius: 8px; border: 1px solid #ffffff88; background: none; color: #fff; font-size: 13px; }

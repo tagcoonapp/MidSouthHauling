@@ -334,3 +334,7 @@ html[data-theme="dark"], :where(:root[data-theme="dark"]) body { background: var
 :where(:root[data-theme="dark"]) .attempt-btn { border: 2px solid var(--bad); color: var(--bad); }
 :where(:root[data-theme="dark"]) .attempt-note { background: #2c1614; border: 1px solid #572a27; }
 :where(:root[data-theme="dark"]) .missed-banner { border-color: var(--pri); background: var(--tint); }
+:where(:root[data-theme="dark"]) .missed-urgent { background: rgb(180 35 24); color: #fff; border: 3px solid #7a3a34; box-shadow: 0 0 0 0 #ff6b5e88; }
+:where(:root[data-theme="dark"]) .mu-job { background: #00000033; }
+:where(:root[data-theme="dark"]) .mu-go { background: rgb(255 255 255); color: rgb(180 35 24) !important; }
+:where(:root[data-theme="dark"]) .mu-not { border: 1px solid #ffffff88; background: none; color: #fff; }
