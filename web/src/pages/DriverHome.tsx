@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import type { CalendarNote, DriverJob, Me } from "../../../shared/domain";
@@ -88,7 +89,9 @@ export function DriverHome({ me, tab = "today" }: { me: Me; tab?: Tab }) {
 function ScheduleTab({ me, week }: { me: Me; week: boolean }) {
   const today = useQuery({ queryKey: ["my-today"], queryFn: () => api.get<{ today: string }>("/my/schedule"), staleTime: 300_000 });
   const base = today.data?.today;
-  const from = base ? (week ? weekStart(base) : base) : null;
+  // Week view: page through the weeks ahead (and back to this one).
+  const [weekOffset, setWeekOffset] = useState(0);
+  const from = base ? (week ? addDays(weekStart(base), weekOffset * 7) : base) : null;
   const to = from ? (week ? addDays(from, 6) : from) : null;
   const q = useQuery({
     queryKey: ["my-schedule", from, to],
@@ -159,7 +162,14 @@ function ScheduleTab({ me, week }: { me: Me; week: boolean }) {
   const days = Array.from({ length: 7 }, (_, i) => addDays(from!, i));
   return (
     <div>
-      <div className="pad-x row" style={{ paddingTop: 12, justifyContent: "flex-end" }}>{addInv}</div>
+      <div className="pad-x row" style={{ paddingTop: 12 }}>
+        <div className="row" style={{ gap: 6 }}>
+          <button className="btn small" disabled={weekOffset <= 0} onClick={() => setWeekOffset(weekOffset - 1)}>‹ Prev</button>
+          <b className="ink">{weekOffset === 0 ? "This week" : weekOffset === 1 ? "Next week" : `Week of ${fmtDay(from!, { month: "short", day: "numeric" })}`}</b>
+          <button className="btn small" disabled={weekOffset >= 8} onClick={() => setWeekOffset(weekOffset + 1)}>Next ›</button>
+        </div>
+        {addInv}
+      </div>
       {days.map((d) => {
         const dayJobs = jobs.filter((j) => j.scheduledDate === d);
         if (!dayJobs.length && !notes.some((n) => n.date === d) && !offOn(d)) return null;
@@ -171,7 +181,7 @@ function ScheduleTab({ me, week }: { me: Me; week: boolean }) {
           </section>
         );
       })}
-      {jobs.length === 0 && <div className="card empty-state">Nothing scheduled this week yet.</div>}
+      {jobs.length === 0 && <div className="card empty-state">Nothing scheduled {weekOffset === 0 ? "this week" : "that week"} yet.</div>}
       {upcomingLine}
     </div>
   );
