@@ -7,7 +7,7 @@ import { CallPill, ErrorText, JobTypePill, Modal } from "../components/bits";
 import { JobDrawer } from "./JobDrawer";
 import { JobMap } from "../components/JobMap";
 import { CALL_STATUS_LABELS, baseCustomerName, daysOnUs, isShopBuildLot, lotFromName, mapCategory, schedulingNotesFor, type CalendarNote, type CallStatus, type Lot, type SchedulingNote } from "../../../shared/domain";
-import { DueReminders, MissedJobsAlert, NotesWarning, useSchedulingNotes } from "./SchedulingNotes";
+import { DueReminders, FarDeliveriesAlert, MissedJobsAlert, NotesWarning, useSchedulingNotes } from "./SchedulingNotes";
 import { legFor, planMiles, roadMiles, suggestCandidates, suggestDay, type DistFn, type Leg, type Pt, type SuggestPriority } from "../../../shared/route";
 import { useRoadDist } from "../roadDist";
 import { centroid, useWeather, WeatherBadge, type WeatherArea } from "../weather";
@@ -433,6 +433,7 @@ export function Board({ me }: { me: Me }) {
         </span>
       </div>
       {canEdit && <MissedJobsAlert />}
+      {canEdit && <FarDeliveriesAlert />}
       {canEdit && <DueReminders />}
       <CashToConfirm me={me} />
       {newInquiries.length > 0 && (
@@ -523,6 +524,7 @@ export function Board({ me }: { me: Me }) {
               <div className="row"><b>{j.customerName}{notesOf(j).length > 0 && <span className="sched-badge" title={notesOf(j).map((n) => n.text).join("\n")}>🗒</span>}</b><JobTypePill type={j.jobType} /></div>
               {j.missingFromNetsuiteAt && <div className="ns-tag">⚠️ Not in NetSuite</div>}
               {search.trim() && searchRank(j, search) === 3 && <div className="small"><b>📞 {j.phone}</b></div>}
+              {(j.deliveryMiles ?? 0) > 50 && <div className="far-tag" title="Road miles from the building's lot to the customer">📏 {j.deliveryMiles} mi from the lot</div>}
               {j.missedDate && <div className="missed-tag" title="It was on the calendar but the driver never submitted it">↩ Missed {fmtDay(j.missedDate, { month: "numeric", day: "numeric" })}{j.photos.length ? ` · ${j.photos.length} photo${j.photos.length === 1 ? "" : "s"} uploaded` : ""}</div>}
               <div className="muted">{[j.city, j.building].filter(Boolean).join(" · ")}</div>
               <div className="row" style={{ marginTop: 6 }}>
@@ -605,6 +607,7 @@ export function Board({ me }: { me: Me }) {
                         {it.job.stage === "scheduled" && notesOf(it.job).length > 0 && <span className="ns-mini" title={`Scheduling note: ${notesOf(it.job).map((n) => n.text).join(" / ")}`}>🗒</span>}
                         {it.job.missingFromNetsuiteAt && <span className="ns-mini" title="Not in NetSuite's In Progress list anymore">⚠️</span>}
                         {it.job.collectCents !== null && <span className="ns-mini" title={`Collect ${money(it.job.collectCents)}`}>💵</span>}
+                        {(it.job.deliveryMiles ?? 0) > 50 && <span className="ns-mini" title={`${it.job.deliveryMiles} road miles from the lot`}>📏</span>}
                       </div>
                     )}
                   </Fragment>

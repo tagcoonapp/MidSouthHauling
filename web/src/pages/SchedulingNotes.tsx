@@ -156,3 +156,29 @@ export function MissedJobsAlert() {
     </div>
   );
 }
+
+/** Schedule page: New/Used deliveries more than 50 road miles from their lot (shop builds don't count), until "Got it". */
+export function FarDeliveriesAlert() {
+  const qc = useQueryClient();
+  const far = useQuery({
+    queryKey: ["far-deliveries"],
+    queryFn: () => api.get<{ id: string; customerName: string; stage: string; scheduledDate: string | null; miles: number; lot: string }[]>("/far-deliveries"),
+    refetchInterval: 600_000,
+  });
+  const seen = useMutation({ mutationFn: (id: string) => api.post(`/far-deliveries/${id}/seen`), onSuccess: () => qc.invalidateQueries({ queryKey: ["far-deliveries"] }) });
+  if (!far.data?.length) return null;
+  return (
+    <div className="reminder-banner far-banner">
+      <b>📏 {far.data.length} deliver{far.data.length === 1 ? "y is" : "ies are"} over 50 miles from the lot</b>
+      {far.data.map((f) => (
+        <div key={f.id} className="reminder-item">
+          <div>
+            <b>{baseCustomerName(f.customerName)}</b> · <b>{f.miles} mi</b> from {f.lot || "the lot"}
+            <span className="muted small"> · {f.stage === "scheduled" && f.scheduledDate ? `on the calendar ${fmtDay(f.scheduledDate, { weekday: "short", month: "short", day: "numeric" })}` : "in the pipeline"}</span>
+          </div>
+          <button className="btn small" disabled={seen.isPending} onClick={() => seen.mutate(f.id)}>Got it</button>
+        </div>
+      ))}
+    </div>
+  );
+}

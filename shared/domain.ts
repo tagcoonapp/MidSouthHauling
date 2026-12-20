@@ -326,6 +326,8 @@ export interface OfficeJob extends DriverJob {
   helperDriverName?: string | null;
   helperDriverColor?: string | null;
   /** Back in the pipeline because it wasn't submitted on this day. */
+  /** New/Used: road miles from the lot to the customer (over 50 is flagged). */
+  deliveryMiles?: number | null;
   missedDate?: string | null;
   events?: JobEvent[];
   /** Live expense draft (submitted jobs, scheduler only). */

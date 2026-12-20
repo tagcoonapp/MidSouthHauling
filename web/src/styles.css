@@ -855,3 +855,5 @@ label.btn { cursor: pointer; }
 .mu-reason { margin-top: 4px; font-size: 14.5px; font-weight: 600; }
 .sent-back-box { margin: 12px 14px; padding: 12px 14px; border-radius: 12px; background: rgb(180 35 24); color: #fff; font-size: 15px; }
 .send-back textarea { margin-top: 4px; }
+.far-banner { border-color: #d97706; }
+.far-tag { display: inline-block; margin-top: 6px; padding: 2px 8px; border-radius: 999px; background: #fff3e3; color: #9a3412; font-size: 12px; font-weight: 700; }
