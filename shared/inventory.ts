@@ -46,6 +46,10 @@ export interface InventoryItem {
   soaUrl: string;
   soaError: string;
   fbStatus: FbStatus;
+  /** No serial: style (retail sheet code), size and model year typed in. */
+  manualStyle?: string;
+  manualSize?: string;
+  manualYear?: string;
   /** New pictures replaced the old ones after it was posted: redo the pictures on Sheds of Anniston and the Facebook draft. */
   photosChanged?: boolean;
   /** When the FB draft was made or Brett posted it. */
@@ -187,4 +191,15 @@ export function matchesSearch(i: InventoryItem, lotLabel: string, query: string)
   if (!words.length) return true;
   const hay = searchText(i, lotLabel);
   return words.every((w) => (/^\d+x\d+$/.test(w) ? new RegExp(`(^|[^\\d])${w}($|[^\\d])`).test(hay) : hay.includes(w)));
+}
+
+/**
+ * The serial to price a building by: its real serial, or (no serial yet) one made from the style, size and model year
+ * typed in, like "ULB-0-1224-010125", so the retail sheet, discount, down payment and size work the same way.
+ */
+export function pricingSerial(serial: string, style = "", size = "", year = ""): string {
+  if (serial.trim()) return serial;
+  const m = size.match(/^(\d{1,2})x(\d{1,2})$/);
+  if (!style || !m) return "";
+  return `${style}-0-${Number(m[1])}${m[2]!.padStart(2, "0")}-0101${/^\d{2}$/.test(year) ? year : "00"}`;
 }

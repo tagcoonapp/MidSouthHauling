@@ -5,6 +5,7 @@ import type { Me } from "../../../shared/domain";
 import { INVENTORY_LOTS, lotName, matchesSearch, sizeFromTitle, needsPost, needsRelist, needsRemove, needsUpdate, RELIST_DAYS, soaImportPrompt, soaLinksPrompt, updatePrompt, type InventoryItem } from "../../../shared/inventory";
 import { api } from "../api";
 import type { Discounts } from "../../../shared/sales";
+import { RETAIL_NAMES, RETAIL_PRICES } from "../../../shared/retailPrices";
 import { ErrorText, Modal } from "../components/bits";
 import { fmtDateTime } from "../util";
 
@@ -310,6 +311,28 @@ function ItemDetail({ item: i, edit, wpReady }: { item: InventoryItem; edit: boo
             </div>
           )}
           {edit && <div className="mt-xs"><ScanSerial itemId={i.id} label={i.serial ? "📷 Rescan serial tag" : "📷 Scan serial tag"} /></div>}
+          {!i.serial && (
+            <div className="inv-manual mt-xs">
+              <div className="small"><b>No serial? Pick the style and size</b> <span className="muted">(the price fills in from the retail sheet)</span></div>
+              <div className="row-wrap" style={{ gap: 6, marginTop: 4 }}>
+                <select value={i.manualStyle ?? ""} disabled={!edit} onChange={(e) => patch.mutate({ manualStyle: e.target.value, manualSize: "" })}>
+                  <option value="">Style…</option>
+                  {Object.entries(RETAIL_NAMES).sort((a, b) => a[1].localeCompare(b[1])).map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+                </select>
+                <select value={i.manualSize ?? ""} disabled={!edit || !i.manualStyle} onChange={(e) => patch.mutate({ manualSize: e.target.value })}>
+                  <option value="">Size…</option>
+                  {Object.keys(RETAIL_PRICES[i.manualStyle ?? ""] ?? {}).sort((a, b) => { const [aw, al] = a.split("x").map(Number); const [bw, bl] = b.split("x").map(Number); return aw! - bw! || al! - bl!; })
+                    .map((s) => <option key={s} value={s}>{s}</option>)}
+                </select>
+                {i.condition === "used" && (
+                  <select value={i.manualYear ?? ""} disabled={!edit} onChange={(e) => patch.mutate({ manualYear: e.target.value })} title="Model year (sets the used discount)">
+                    <option value="">Year…</option>
+                    {Array.from({ length: 12 }, (_, k) => String((new Date().getFullYear() - k) % 100).padStart(2, "0")).map((y) => <option key={y} value={y}>’{y}</option>)}
+                  </select>
+                )}
+              </div>
+            </div>
+          )}
         </div>
         <label>Lot
           <select value={i.lot} disabled={!edit} onChange={(e) => patch.mutate({ lot: e.target.value })}>
@@ -326,7 +349,7 @@ function ItemDetail({ item: i, edit, wpReady }: { item: InventoryItem; edit: boo
         </label>
         <div className="small" style={{ gridColumn: "1 / -1" }}>
           {i.sheetCents === null
-            ? <span className="muted">{i.serial ? "This style/size isn't on the retail sheet, so type the cash price." : "Add the serial and the price fills in from the retail sheet."}</span>
+            ? <span className="muted">{i.serial || i.manualSize ? "This style/size isn't on the retail sheet, so type the cash price." : "Add the serial, or pick the style and size, and the price fills in. Or type the cash price."}</span>
             : <>Automatic: retail {usd(i.sheetCents)} − {i.discountPct}% ({i.condition === "new" ? "new" : i.modelYear ? `’${i.modelYear} model` : "used"}) = <b>{usd(i.autoCents)}</b></>}
           {i.priceManual && i.autoCents !== null && edit && (
             <> · You typed {usd(i.priceCents)} <button className="btn small" onClick={() => { patch.mutate({ priceAuto: true }); setF({ ...f, price: String(i.autoCents! / 100) }); }}>Use automatic</button></>

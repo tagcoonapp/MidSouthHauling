@@ -9,7 +9,7 @@ import { RETAIL_NAMES, retailPriceCents, salesSize, serialStyleSize } from "../.
 import { cleanDiscounts, salesPrices } from "../../shared/sales";
 import { newId } from "../auth";
 import type { AppEnv } from "../env";
-import { checkItemAgainstTasks, effectivePrice, loadDiscounts, soaPostType, takeDownSoa, toItem, wpFetch, wpReady, type ItemRow } from "../inventory";
+import { checkItemAgainstTasks, effectivePrice, priceSerial, loadDiscounts, soaPostType, takeDownSoa, toItem, wpFetch, wpReady, type ItemRow } from "../inventory";
 
 export const inventoryRoutes = new Hono<AppEnv>();
 const canSee: MiddlewareHandler<AppEnv> = async (c, next) => {
@@ -91,6 +91,9 @@ inventoryRoutes.patch("/:id", canEdit, async (c) => {
   }
   if (serial !== undefined) set("serial", serial.toUpperCase());
   if (b.photosUpdated === true) sets.push("photos_changed_at = NULL");
+  if (typeof b.manualStyle === "string") set("manual_style", RETAIL_NAMES[b.manualStyle] ? b.manualStyle : "");
+  if (typeof b.manualSize === "string") set("manual_size", /^\d{1,2}x\d{1,2}$/.test(b.manualSize) ? b.manualSize : "");
+  if (typeof b.manualYear === "string") set("manual_year", /^\d{2}$/.test(b.manualYear) ? b.manualYear : "");
   if (b.lot !== undefined) set("lot", isInventoryLot(b.lot) ? b.lot : "");
   for (const [k, col, max] of [["details", "details", 2000], ["title", "title", 200], ["description", "description", 8000], ["soaUrl", "soa_url", 500]] as const) {
     const v = str(b[k], max); if (v !== undefined) set(col, v);
@@ -109,7 +112,7 @@ inventoryRoutes.patch("/:id", canEdit, async (c) => {
   sets.push("updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')");
   await c.env.DB.prepare(`UPDATE inventory SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, c.req.param("id")).run();
   if (serial) await checkItemAgainstTasks(c.env, c.req.param("id")).catch((e) => console.error("inventory", e));
-  if (b.title === undefined && b.description === undefined && (serial !== undefined || b.condition !== undefined || b.price !== undefined || b.priceAuto || b.details !== undefined)) autoWrite(c, c.req.param("id"));
+  if (b.title === undefined && b.description === undefined && (serial !== undefined || b.condition !== undefined || b.price !== undefined || b.priceAuto || b.details !== undefined || b.manualStyle !== undefined || b.manualSize !== undefined || b.manualYear !== undefined)) autoWrite(c, c.req.param("id"));
   const item = await one(c.env.DB, c.req.param("id"));
   return item ? c.json(item) : c.json({ error: "Not found." }, 404);
 });
@@ -241,10 +244,11 @@ async function writeListing(env: AppEnv["Bindings"], id: string): Promise<string
     content.push({ type: "image", source: { type: "base64", media_type: p.content_type as "image/jpeg", data: toBase64(await obj.arrayBuffer()) } });
   }
   const ep = effectivePrice(row, await loadDiscounts(env.DB));
-  const sp = salesPrices(row.serial, ep.cents, ep.condition);
+  const ps = priceSerial(row);
+  const sp = salesPrices(ps, ep.cents, ep.condition);
   const condition = row.condition === "used" ? "used" : "new";
   const facts = [
-    salesSize(row.serial) && `Style and size (from the serial): ${salesSize(row.serial)}`,
+    salesSize(ps) && `Style and size: ${salesSize(ps)}`,
     `Condition: ${condition}`,
     ep.pct && !row.price_manual && `Discount: ${ep.pct}% off`,
     row.details && `Brett's notes: ${row.details}`,
@@ -262,7 +266,7 @@ async function writeListing(env: AppEnv["Bindings"], id: string): Promise<string
     const parts = res.parsed_output as z.infer<typeof ListingSchema> | null;
     if (!parts) return "Claude's answer was incomplete. Try again.";
     const out = buildListing(parts, {
-      serial: row.serial, condition, lot: row.lot, cashCents: ep.cents, sheetCents: ep.sheet,
+      serial: ps, condition, lot: row.lot, cashCents: ep.cents, sheetCents: ep.sheet,
       pct: row.price_manual ? null : ep.pct, downCents: sp.downCents, monthlyCents: sp.monthlyCents,
     });
     await env.DB.prepare("UPDATE inventory SET title = ?, description = ?, listing_auto = 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?")

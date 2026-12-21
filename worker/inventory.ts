@@ -1,6 +1,6 @@
 // Lot inventory: buildings come in on INV hauls (with the driver's photos), go out when a job with their serial is
 // expensed, and come off shedsofanniston.com (WordPress) by themselves when that's connected.
-import { sameBuilding, sizeFromSerial, sizeFromTitle, type InventoryItem } from "../shared/inventory";
+import { pricingSerial, sameBuilding, sizeFromSerial, sizeFromTitle, type InventoryItem } from "../shared/inventory";
 import { retailPriceCents, salesSize } from "../shared/retailPrices";
 import { autoPriceCents, cleanDiscounts, discountPct, modelYear, salesPrices, type Discounts } from "../shared/sales";
 import { newId } from "./auth";
@@ -9,7 +9,8 @@ import type { Env } from "./env";
 export interface ItemRow {
   id: string; serial: string; lot: string; details: string; price_cents: number | null; title: string; description: string;
   status: InventoryItem["status"]; soa_status: InventoryItem["soaStatus"]; soa_url: string; soa_post_id: number | null; soa_error: string;
-  fb_status: InventoryItem["fbStatus"]; fb_at: string | null; photos_changed_at?: string | null; condition: "new" | "used"; price_manual: number; delivered_job_id: string | null; delivered_at: string | null; created_at: string;
+  fb_status: InventoryItem["fbStatus"]; fb_at: string | null; photos_changed_at?: string | null;
+  manual_style?: string; manual_size?: string; manual_year?: string; condition: "new" | "used"; price_manual: number; delivered_job_id: string | null; delivered_at: string | null; created_at: string;
   delivered_customer?: string | null;
 }
 
@@ -19,10 +20,14 @@ export async function loadDiscounts(db: D1Database): Promise<Discounts> {
 }
 
 /** The price this building sells for: Brett's typed price, or the retail sheet price minus its discount. */
+/** The serial the price comes from (the real one, or one made from the style/size typed in). */
+export const priceSerial = (r: ItemRow) => pricingSerial(r.serial, r.manual_style ?? "", r.manual_size ?? "", r.manual_year ?? "");
+
 export function effectivePrice(r: ItemRow, d: Discounts) {
   const condition = r.condition === "used" ? "used" : "new";
-  const sheet = retailPriceCents(r.serial);
-  const pct = discountPct(r.serial, condition, d);
+  const ps = priceSerial(r);
+  const sheet = retailPriceCents(ps);
+  const pct = discountPct(ps, condition, d);
   const auto = autoPriceCents(sheet, pct);
   return { condition, sheet, pct, auto, cents: r.price_manual ? r.price_cents : auto } as const;
 }
@@ -30,10 +35,13 @@ export function effectivePrice(r: ItemRow, d: Discounts) {
 export function toItem(r: ItemRow, photos: { id: string }[], d: Discounts): InventoryItem {
   const ep = effectivePrice(r, d);
   const condition = ep.condition;
-  const sp = salesPrices(r.serial, ep.cents, condition);
+  const ps = priceSerial(r);
+  const sp = salesPrices(ps, ep.cents, condition);
   return {
-    id: r.id, serial: r.serial, size: salesSize(r.serial) || sizeFromSerial(r.serial) || sizeFromTitle(r.title), lot: r.lot, details: r.details, priceCents: ep.cents,
-    condition, sheetCents: ep.sheet, discountPct: ep.pct, autoCents: ep.auto, priceManual: !!r.price_manual, modelYear: modelYear(r.serial),
+    id: r.id, serial: r.serial, size: salesSize(ps) || sizeFromSerial(r.serial) || sizeFromTitle(r.title), lot: r.lot, details: r.details, priceCents: ep.cents,
+    manualStyle: r.manual_style ?? "", manualSize: r.manual_size ?? "", manualYear: r.manual_year ?? "",
+    condition, sheetCents: ep.sheet, discountPct: ep.pct, autoCents: ep.auto, priceManual: !!r.price_manual,
+    modelYear: r.serial ? modelYear(r.serial) : (r.manual_year || null),
     downCents: sp.downCents, monthlyCents: sp.monthlyCents,
     title: r.title, description: r.description, status: r.status, soaStatus: r.soa_status, soaUrl: r.soa_url, soaError: r.soa_error,
     fbStatus: r.fb_status, fbAt: r.fb_at, photosChanged: !!r.photos_changed_at, deliveredAt: r.delivered_at, deliveredCustomer: r.delivered_customer ?? null,

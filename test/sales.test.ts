@@ -74,3 +74,18 @@ describe("lot discounts", () => {
     expect(autoPriceCents(939500, 20)).toBe(751600);
   });
 });
+
+import { pricingSerial } from "../shared/inventory";
+import { retailPriceCents as sheetFor, salesSize as sizeFor } from "../shared/retailPrices";
+import { modelYear as yearOf } from "../shared/sales";
+describe("no serial: style and size typed in", () => {
+  it("prices like a real serial", () => {
+    const ps = pricingSerial("", "ULB", "12x24", "23");
+    expect(sizeFor(ps)).toBe("Lofted Barn 12x24");
+    expect(sheetFor(ps)).toBe(sheetFor("ULB-305353-1224-092126"));
+    expect(yearOf(ps)).toBe("23");
+    expect(pricingSerial("", "ULB", "8x12")).toMatch(/^ULB-0-812-/);
+    expect(pricingSerial("UC-1-1024-010125", "ULB", "12x24")).toBe("UC-1-1024-010125");
+    expect(pricingSerial("", "ULB", "")).toBe("");
+  });
+});
