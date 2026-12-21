@@ -550,45 +550,76 @@ jobRoutes.post("/:id/cash-confirm", requirePermission("viewFinancial"), async (c
  * A driver adds an INV Haul they did that wasn't on their schedule, so it can be expensed like any other.
  * It goes on their own calendar for that day; they then add photos and miles and submit as usual.
  */
-jobRoutes.post("/driver-inv", requirePermission("submitJobs"), async (c) => {
+jobRoutes.post("/driver-inv", requirePermission("submitJobs"), async (c) => driverAdd(c, "inv_haul"));
+jobRoutes.post("/driver-add", requirePermission("submitJobs"), async (c) => driverAdd(c, null));
+
+/**
+ * A driver adds a job they did that wasn't on their schedule (any type), so it can be expensed like any other.
+ * If the office already has it waiting in the pipeline (same serial, or same customer name), that job moves onto the
+ * driver's day instead of a second copy being made. It goes on their calendar for that day; they add photos and submit.
+ */
+async function driverAdd(c: C, forced: JobType | null) {
   const user = c.get("user");
-  if (user.role !== "driver") return c.json({ error: "Only drivers add their own INV Hauls here." }, 403);
+  if (user.role !== "driver") return c.json({ error: "Only drivers add their own jobs here." }, 403);
   const b = await c.req.json().catch(() => ({}));
-  const serial = (str(b.serial, 60) ?? "").toUpperCase();
+  const jobType: JobType | null = forced ?? (isJobType(b.jobType) ? b.jobType : null);
+  if (!jobType) return c.json({ error: "Pick what kind of job it was." }, 400);
+  const serial = (str(b.serial, 60) ?? "").toUpperCase().trim();
+  const inv = jobType === "inv_haul";
   const from = str(b.fromLot, 80) ?? "";
   const to = str(b.toLot, 80) ?? "";
-  if (!serial) return c.json({ error: "Enter the serial number." }, 400);
-  if (!from || !to) return c.json({ error: "Enter the lot you picked it up from and the lot you took it to." }, 400);
+  const customer = (str(b.customerName, 160) ?? "").trim();
+  if (inv && !serial) return c.json({ error: "Enter the serial number." }, 400);
+  if (inv && (!from || !to)) return c.json({ error: "Enter the lot you picked it up from and the lot you took it to." }, 400);
+  if (!inv && !customer) return c.json({ error: "Enter the customer's name." }, 400);
   const today = localToday(c.env.TIMEZONE);
   const date = isIsoDate(b.date) ? b.date : today;
-  if (date > today) return c.json({ error: "Add INV Hauls on the day you do them (or after)." }, 400);
+  if (date > today) return c.json({ error: "Add jobs on the day you do them (or after)." }, 400);
   if (date < addDays(today, -30)) return c.json({ error: "That's more than 30 days ago. Ask the office to add it." }, 400);
-  const open = await c.env.DB.prepare(
-    `SELECT j.id, j.driver_id, j.helper_driver_id, j.scheduled_date, j.stage, u.name AS driver FROM jobs j LEFT JOIN users u ON u.id = j.driver_id
-     WHERE UPPER(j.serial) = ? AND j.stage IN ('pipeline','scheduled') LIMIT 1`,
-  ).bind(serial).first<{ id: string; driver_id: string | null; helper_driver_id: string | null; scheduled_date: string | null; stage: string; driver: string | null }>();
-  if (open && !b.allowDuplicate) {
-    if (open.stage === "scheduled" && (open.driver_id === user.id || open.helper_driver_id === user.id)) {
-      return c.json({ error: "That building is already on your schedule.", existingId: open.id }, 409);
+  const notes = str(b.notes, 2000) ?? "";
+  const key = serial.replace(/[^A-Z0-9]/g, "");
+  const nameKey = (n: string) => n.split("|")[0]!.toLowerCase().replace(/[^a-z]/g, "");
+
+  // Already on the site? Same serial first, then (not INV) the same customer name in the pipeline.
+  const { results: open } = await c.env.DB.prepare(
+    `SELECT j.id, j.customer_name, j.serial, j.driver_id, j.helper_driver_id, j.scheduled_date, j.stage, u.name AS driver
+     FROM jobs j LEFT JOIN users u ON u.id = j.driver_id WHERE j.stage IN ('pipeline','scheduled')`,
+  ).all<{ id: string; customer_name: string; serial: string; driver_id: string | null; helper_driver_id: string | null; scheduled_date: string | null; stage: string; driver: string | null }>();
+  const hit = (key && open.find((o) => o.serial.toUpperCase().replace(/[^A-Z0-9]/g, "") === key))
+    || (!inv && customer && open.find((o) => o.stage === "pipeline" && nameKey(o.customer_name) === nameKey(customer)))
+    || null;
+  if (hit && !b.allowDuplicate) {
+    if (hit.stage === "scheduled" && (hit.driver_id === user.id || hit.helper_driver_id === user.id)) {
+      return c.json({ error: "That job is already on your schedule.", existingId: hit.id }, 409);
     }
-    const where = open.stage === "scheduled" ? `on the calendar${open.driver ? ` for ${open.driver}` : ""}${open.scheduled_date ? ` on ${open.scheduled_date}` : ""}` : "waiting to be scheduled";
-    return c.json({ error: `A job with that serial is already ${where}. Add it anyway only if this is a different haul.`, duplicate: true }, 409);
+    if (hit.stage === "pipeline") {
+      // The office has it waiting: put it on this driver's day.
+      const maxO = await c.env.DB.prepare("SELECT COALESCE(MAX(sort_order), 0) AS m FROM jobs WHERE stage = 'scheduled' AND scheduled_date = ? AND driver_id = ?").bind(date, user.id).first<{ m: number }>();
+      await c.env.DB.prepare(
+        `UPDATE jobs SET stage = 'scheduled', driver_id = ?, helper_driver_id = NULL, scheduled_date = ?, sort_order = ?, job_type = ?,
+           driver_notes = CASE WHEN ? = '' THEN driver_notes ELSE TRIM(driver_notes || char(10) || ?) END, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         WHERE id = ? AND stage = 'pipeline'`,
+      ).bind(user.id, date, (maxO?.m ?? 0) + 1, jobType, notes, notes, hit.id).run();
+      await logEvent(c.env.DB, hit.id, user.id, "schedule", `${user.name} did this job off the schedule on ${date}: moved from the pipeline to their day`);
+      return respondJob(c, (await getJob(c.env.DB, hit.id))!);
+    }
+    const where = `on the calendar${hit.driver ? ` for ${hit.driver}` : ""}${hit.scheduled_date ? ` on ${hit.scheduled_date}` : ""}`;
+    return c.json({ error: `${serial && key ? "A job with that serial" : "A job for that customer"} is already ${where}. Add it anyway only if this is a different job.`, duplicate: true }, 409);
   }
   const id = newId();
-  const name = `${from} → ${to}`; // the map finds the lot from lot_taken_to
+  const name = inv ? `${from} → ${to}` : customer; // the map finds an INV haul's lot from lot_taken_to
   const maxOrder = await c.env.DB.prepare("SELECT COALESCE(MAX(sort_order), 0) AS m FROM jobs WHERE stage = 'scheduled' AND scheduled_date = ? AND driver_id = ?")
     .bind(date, user.id).first<{ m: number }>();
   await c.env.DB.prepare(
-    `INSERT INTO jobs (id, customer_name, serial, building, job_type, stage, driver_id, scheduled_date, call_status, sort_order, source, created_by, lot_taken_to, driver_notes)
-     VALUES (?, ?, ?, ?, 'inv_haul', 'scheduled', ?, ?, 'confirmed', ?, 'driver', ?, ?, ?)`,
+    `INSERT INTO jobs (id, customer_name, serial, building, city, job_type, stage, driver_id, scheduled_date, call_status, sort_order, source, created_by, lot_taken_to, driver_notes)
+     VALUES (?, ?, ?, ?, ?, ?, 'scheduled', ?, ?, 'confirmed', ?, 'driver', ?, ?, ?)`,
   )
-    .bind(id, name, serial, str(b.building, 120) ?? "", user.id, date, (maxOrder?.m ?? 0) + 1, user.id, to, str(b.notes, 2000) ?? "")
+    .bind(id, name, serial, str(b.building, 120) ?? "", str(b.city, 80) ?? "", jobType, user.id, date, (maxOrder?.m ?? 0) + 1, user.id, inv ? to : "", notes)
     .run();
-  await logEvent(c.env.DB, id, user.id, "created", `${user.name} added this INV Haul (${from} → ${to}); it wasn't on the schedule`);
+  await logEvent(c.env.DB, id, user.id, "created", `${user.name} added this ${JOB_TYPE_LABELS[jobType]} (${name}); it wasn't on the schedule`);
   c.executionCtx.waitUntil(geocodePending(c.env, 3).catch(() => {}));
   return respondJob(c, (await getJob(c.env.DB, id))!);
-});
-
+}
 
 jobRoutes.patch("/:id/work", requirePermission("submitJobs"), async (c) => {
   const user = c.get("user");

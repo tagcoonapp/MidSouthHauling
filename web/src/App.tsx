@@ -71,7 +71,8 @@ export function App() {
         <Route path="/log" element={<DriverHome me={user} tab="log" />} />
         <Route path="/week" element={<DriverHome me={user} tab="week" />} />
         <Route path="/fuel" element={<DriverFuel me={user} />} />
-        <Route path="/add-inv" element={<DriverAddInv me={user} />} />
+        <Route path="/add-inv" element={<DriverAddInv me={user} initialType="inv_haul" />} />
+        <Route path="/add-job" element={<DriverAddInv me={user} />} />
         {user.inventory && <Route path="/inventory" element={<DriverShell me={user}><div className="pad-x" style={{ paddingTop: 12 }}><InventoryPage me={user} mobile /></div></DriverShell>} />}
         <Route path="/job/:id" element={<DriverJobPage />} />
         <Route path="/account" element={<Account me={user} />} />

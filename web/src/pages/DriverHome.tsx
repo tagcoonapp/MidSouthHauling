@@ -135,7 +135,7 @@ function ScheduleTab({ me, week }: { me: Me; week: boolean }) {
     dayItems(d).map((it) => (it.job ? <JobCard key={it.job.id} job={it.job} me={me} /> : <div key={it.note!.id} className="card driver-note">📝 {it.note!.text}</div>));
   const done = jobs.filter((j) => j.stage !== "scheduled").length;
 
-  const addInv = <Link to="/add-inv" className="btn add-inv-btn">+ Add INV</Link>;
+  const addInv = <Link to="/add-job" className="btn add-inv-btn">+ Add job</Link>;
   if (!week) {
     return (
       <div>
