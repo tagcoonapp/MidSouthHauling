@@ -341,3 +341,7 @@ html[data-theme="dark"], :where(:root[data-theme="dark"]) body { background: var
 :where(:root[data-theme="dark"]) .sent-back-box { background: rgb(180 35 24); color: #fff; }
 :where(:root[data-theme="dark"]) .far-banner { border-color: #d97706; }
 :where(:root[data-theme="dark"]) .far-tag { background: #342614; color: #efa58c; }
+:where(:root[data-theme="dark"]) .corner-msg { background: var(--bg); border: 1px solid var(--line); }
+:where(:root[data-theme="dark"]) .corner-msg.mine { background: var(--tint); }
+:where(:root[data-theme="dark"]) .corner-new { color: var(--pri); border-top: 1px solid var(--pri); }
+:where(:root[data-theme="dark"]) .corner-badge { background: rgb(255 255 255) !important; color: rgb(158 27 50) !important; }

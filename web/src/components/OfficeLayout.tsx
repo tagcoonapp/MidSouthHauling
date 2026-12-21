@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCornerUnread } from "../pages/Corner";
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { ROLE_LABELS, type Me, type OfficeJob } from "../../../shared/domain";
@@ -26,7 +27,9 @@ export function OfficeLayout({ me }: { me: Me }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const loc = useLocation();
   useEffect(() => setMenuOpen(false), [loc.pathname]);
-  const alerts = newInq + (pending.data?.length ?? 0);
+  const corner = useCornerUnread();
+  const cornerNew = corner.data?.unread ?? 0;
+  const alerts = newInq + (pending.data?.length ?? 0) + cornerNew;
 
   async function logout() {
     await api.post("/logout");
@@ -45,6 +48,7 @@ export function OfficeLayout({ me }: { me: Me }) {
         </div>
         <nav>
           <NavLink to="/" end>Schedule</NavLink>
+          <NavLink to="/corner">Jason's Corner {cornerNew ? <span className="badge corner-badge">{cornerNew}</span> : null}</NavLink>
           {me.permissions.viewPipeline && (
             <NavLink to="/shop">Shop builds {shop.data?.waiting.length ? <span className="badge soft">{shop.data.waiting.length}</span> : null}</NavLink>
           )}

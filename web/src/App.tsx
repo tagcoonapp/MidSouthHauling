@@ -20,6 +20,7 @@ import { Accounting } from "./pages/Accounting";
 import { Landing } from "./pages/Landing";
 import { PrivateMoves } from "./pages/PrivateMoves";
 import { SchedulingNotes } from "./pages/SchedulingNotes";
+import { CornerPage } from "./pages/Corner";
 import { ShopBuilds } from "./pages/ShopBuilds";
 import { CustomerMessagesPage } from "./components/CustomerMessages";
 import { InventoryPage } from "./pages/Inventory";
@@ -86,6 +87,7 @@ export function App() {
         {user.permissions.viewPendingExpenses && <Route path="/pending" element={<Pending />} />}
         <Route path="/completed" element={<Completed />} />
         {user.permissions.editSchedule && <Route path="/notes" element={<SchedulingNotes />} />}
+        <Route path="/corner" element={<CornerPage me={user} />} />
         {user.permissions.editSchedule && <Route path="/moves" element={<PrivateMoves />} />}
         {user.permissions.editSchedule && <Route path="/messages" element={<CustomerMessagesPage />} />}
         {user.inventory && <Route path="/inventory" element={<InventoryPage me={user} />} />}

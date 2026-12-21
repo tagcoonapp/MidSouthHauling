@@ -857,3 +857,15 @@ label.btn { cursor: pointer; }
 .send-back textarea { margin-top: 4px; }
 .far-banner { border-color: #d97706; }
 .far-tag { display: inline-block; margin-top: 6px; padding: 2px 8px; border-radius: 999px; background: #fff3e3; color: #9a3412; font-size: 12px; font-weight: 700; }
+
+/* Jason's Corner */
+.corner { max-width: 860px; }
+.corner-list { padding: 12px; max-height: calc(100vh - 260px); overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+.corner-msg { max-width: 78%; padding: 8px 12px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); }
+.corner-msg.mine { margin-left: auto; background: var(--tint); }
+.corner-who { font-size: 13px; margin-bottom: 2px; }
+.corner-text { white-space: pre-wrap; font-size: 15px; }
+.corner-new { text-align: center; font-size: 12px; font-weight: 700; color: var(--pri); border-top: 1px solid var(--pri); padding-top: 4px; margin: 4px 0; }
+.corner-send { display: flex; gap: 8px; align-items: flex-end; margin-top: 10px; }
+.corner-send textarea { flex: 1; }
+.corner-badge { background: rgb(255 255 255) !important; color: rgb(158 27 50) !important; font-weight: 800; }
