@@ -78,7 +78,19 @@ inventoryRoutes.patch("/:id", canEdit, async (c) => {
   const sets: string[] = [];
   const vals: unknown[] = [];
   const set = (col: string, v: unknown) => { sets.push(`${col} = ?`); vals.push(v); };
-  const serial = str(b.serial, 60); if (serial !== undefined) set("serial", serial.toUpperCase());
+  const serial = str(b.serial, 60);
+  if (serial) {
+    const taken = await serialTaken(c.env.DB, serial.toUpperCase(), c.req.param("id"));
+    if (taken) {
+      const kept = await c.env.DB.prepare("SELECT status FROM inventory WHERE id = ?").bind(taken.id).first<{ status: string }>();
+      if (kept?.status !== "available") return c.json({ error: `${serial.toUpperCase()} is already on a building marked sold.` }, 409);
+      await mergeIntoExisting(c.env, c.executionCtx, c.req.param("id"), taken.id);
+      autoWrite(c, taken.id);
+      return c.json({ ...(await one(c.env.DB, taken.id)), merged: true });
+    }
+  }
+  if (serial !== undefined) set("serial", serial.toUpperCase());
+  if (b.photosUpdated === true) sets.push("photos_changed_at = NULL");
   if (b.lot !== undefined) set("lot", isInventoryLot(b.lot) ? b.lot : "");
   for (const [k, col, max] of [["details", "details", 2000], ["title", "title", 200], ["description", "description", 8000], ["soaUrl", "soa_url", 500]] as const) {
     const v = str(b[k], max); if (v !== undefined) set(col, v);
@@ -441,6 +453,32 @@ async function serialTaken(db: D1Database, serial: string, exceptId: string | nu
   return results.find((o) => o.id !== exceptId && sameBuilding(o.serial, serial)) ?? null;
 }
 
+/**
+ * The same building was added again with new pictures: the new pictures go on the building already in inventory (so its
+ * serial, price and links stay), its old pictures are deleted, and the new copy is removed. If it was already posted,
+ * it's marked "Pictures changed" so Sheds of Anniston and the Facebook draft get the new pictures. Returns the kept id.
+ */
+async function mergeIntoExisting(env: AppEnv["Bindings"], ctx: { waitUntil(p: Promise<unknown>): void }, newItemId: string, keepId: string): Promise<string> {
+  const db = env.DB;
+  const fresh = await db.prepare("SELECT lot, condition, details FROM inventory WHERE id = ?").bind(newItemId).first<{ lot: string; condition: string; details: string }>();
+  if (!fresh) return keepId;
+  const { results: old } = await db.prepare("SELECT id, r2_key FROM inventory_photos WHERE item_id = ?").bind(keepId).all<{ id: string; r2_key: string }>();
+  await db.batch([
+    db.prepare("DELETE FROM inventory_photos WHERE item_id = ?").bind(keepId),
+    db.prepare("UPDATE inventory_photos SET item_id = ? WHERE item_id = ?").bind(keepId, newItemId),
+    db.prepare("UPDATE inventory_tags SET item_id = NULL WHERE item_id = ?").bind(keepId),
+    db.prepare("UPDATE inventory_tags SET item_id = ? WHERE item_id = ?").bind(keepId, newItemId),
+    db.prepare(
+      `UPDATE inventory SET lot = CASE WHEN ? <> '' THEN ? ELSE lot END, condition = ?, details = CASE WHEN ? <> '' THEN ? ELSE details END,
+         photos_changed_at = CASE WHEN soa_status = 'posted' OR fb_status <> 'none' THEN strftime('%Y-%m-%dT%H:%M:%fZ', 'now') ELSE photos_changed_at END,
+         updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`,
+    ).bind(fresh.lot, fresh.lot, fresh.condition, fresh.details, fresh.details, keepId),
+    db.prepare("DELETE FROM inventory WHERE id = ?").bind(newItemId),
+  ]);
+  ctx.waitUntil(Promise.all(old.map((p) => env.FILES.delete(p.r2_key))).catch((e) => console.error("old photos", e)));
+  return keepId;
+}
+
 /** Put a tag's serial on a building and check it against open tasks. */
 async function assignTag(env: AppEnv["Bindings"], tagId: string, serial: string, itemId: string) {
   await env.DB.batch([
@@ -613,7 +651,16 @@ inventoryRoutes.post("/:id/find-serial", canEdit, async (c) => {
   const serial = (out?.serial ?? "").trim().toUpperCase().replace(/\s+/g, "");
   if (!/^[A-Z]+-\d+[A-Z]?-\d{3,4}/.test(serial)) { autoWrite(c, id); return c.json({ serial: "", confident: false, note: "Couldn't find a readable serial tag in the pictures. Type it in.", item: await one(c.env.DB, id) }); }
   const taken = await serialTaken(c.env.DB, serial, id);
-  if (taken) { autoWrite(c, id); return c.json({ serial, confident: false, note: `${serial} is already on another building. Check it and type the right one.`, item: await one(c.env.DB, id) }); }
+  if (taken) {
+    const kept = await c.env.DB.prepare("SELECT status, created_at FROM inventory WHERE id = ?").bind(taken.id).first<{ status: string; created_at: string }>();
+    if (kept?.status === "available") {
+      await mergeIntoExisting(c.env, c.executionCtx, id, taken.id);
+      autoWrite(c, taken.id);
+      return c.json({ serial, confident: !!out?.confident, merged: true, note: `Already in inventory (added ${kept.created_at.slice(5, 10).replace("-", "/")}): its old pictures were replaced with these.`, item: await one(c.env.DB, taken.id) });
+    }
+    autoWrite(c, id);
+    return c.json({ serial, confident: false, note: `${serial} is already on a building marked sold. Check it and type the right one.`, item: await one(c.env.DB, id) });
+  }
   await c.env.DB.batch([
     c.env.DB.prepare("UPDATE inventory SET serial = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?").bind(serial, id),
     c.env.DB.prepare("UPDATE inventory_tags SET serial = ?, confident = ? WHERE item_id = ?").bind(serial, out?.confident ? 1 : 0, id),

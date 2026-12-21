@@ -46,6 +46,8 @@ export interface InventoryItem {
   soaUrl: string;
   soaError: string;
   fbStatus: FbStatus;
+  /** New pictures replaced the old ones after it was posted: redo the pictures on Sheds of Anniston and the Facebook draft. */
+  photosChanged?: boolean;
   /** When the FB draft was made or Brett posted it. */
   fbAt: string | null;
   deliveredAt: string | null;
@@ -98,7 +100,7 @@ export function soaImportPrompt(siteUrl: string): string {
 /** Claude in Chrome: post new buildings to shedsofanniston.com and make Facebook Marketplace drafts. */
 /** A Facebook listing Brett posted this many days ago gets redone and put back in drafts for him to repost. */
 export const RELIST_DAYS = 7;
-export const needsPost = (i: InventoryItem) => i.status === "available" && (i.soaStatus === "none" || i.fbStatus === "none");
+export const needsPost = (i: InventoryItem) => i.status === "available" && (i.soaStatus === "none" || i.fbStatus === "none" || !!i.photosChanged);
 export const needsRemove = (i: InventoryItem) => i.soaStatus === "remove" || (i.status !== "available" && i.fbStatus !== "none");
 export const needsRelist = (i: InventoryItem, now = Date.now()) =>
   i.status === "available" && i.fbStatus === "posted" && !!i.fbAt && now - Date.parse(i.fbAt) > RELIST_DAYS * 86_400_000;
@@ -134,6 +136,13 @@ RULES:
    - Then click "✓ Deleted everywhere" for that building.
    - Also look through my Sheds of Anniston and Facebook listings for any building that is NOT in the "On the lots" list on my
      Inventory page (match by serial, then title and photos). Don't delete those; list them for me at the end so I can check.
+
+3b. NEW PICTURES: buildings marked "Pictures changed". I took new pictures of a building that's already listed.
+   - On Sheds of Anniston, open its listing (the "Sheds of Anniston link" on my Inventory page), delete ALL the old photos and add the
+     new ones from "Download photos" in the order shown, update the title and description to match my Inventory page, and update it.
+   - On Facebook, delete its old listing (active or draft) and create a new one with the new photos, title, description and the
+     DOWN PAYMENT as the price. SAVE AS DRAFT. Do not publish.
+   - Then click "✓ New pictures posted" for that building.
 
 4. OLD FACEBOOK LISTINGS: buildings marked "Redo FB listing" (I posted them over ${RELIST_DAYS} days ago).
    - On my Inventory page click "✨ Write listing with Claude" to get a fresh title and description, and wait for it.

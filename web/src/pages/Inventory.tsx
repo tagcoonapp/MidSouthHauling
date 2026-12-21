@@ -187,6 +187,7 @@ function Pill({ kind, children }: { kind: "ok" | "warn" | "mute" | "bad"; childr
 }
 
 function soaPill(i: InventoryItem) {
+  if (i.photosChanged && i.status === "available") return <Pill kind="warn">Pictures changed: update SOA + FB</Pill>;
   if (i.soaStatus === "posted") return <Pill kind="ok">On Sheds of Anniston</Pill>;
   if (i.soaStatus === "remove") return <Pill kind="bad">Delete from SOA</Pill>;
   if (i.soaStatus === "removed") return <Pill kind="mute">Off SOA</Pill>;
@@ -350,6 +351,7 @@ function ItemDetail({ item: i, edit, wpReady }: { item: InventoryItem; edit: boo
 
       {edit && (
         <div className="row-wrap mt" style={{ gap: 6 }}>
+          {i.photosChanged && i.status === "available" && <button className="btn small" onClick={() => patch.mutate({ photosUpdated: true })}>✓ New pictures posted</button>}
           {i.soaStatus !== "posted" && i.status === "available" && <button className="btn small" onClick={() => patch.mutate({ soaStatus: "posted" })}>✓ On Sheds of Anniston</button>}
           {i.fbStatus === "none" && i.status === "available" && <button className="btn small" onClick={() => patch.mutate({ fbStatus: "draft" })}>✓ FB draft saved</button>}
           {i.fbStatus === "draft" && i.status === "available" && <button className="btn small" onClick={() => patch.mutate({ fbStatus: "posted" })}>✓ I posted it on FB</button>}
@@ -369,7 +371,7 @@ function ItemDetail({ item: i, edit, wpReady }: { item: InventoryItem; edit: boo
 }
 
 interface NewBuilding { condition: "new" | "used"; files: File[]; notes: string }
-interface Added { id: string; serial: string; confident: boolean; note: string; pictures: number }
+interface Added { id: string; serial: string; confident: boolean; note: string; pictures: number; merged?: boolean }
 
 /** Pick the lot, then each building's pictures (one building at a time), then upload them all at once. */
 function AddBuilding({ onClose }: { onClose: () => void }) {
@@ -395,8 +397,10 @@ function AddBuilding({ onClose }: { onClose: () => void }) {
           await uploadPhotos(item.id, [b.files[n]!], false);
         }
         setStep(`${tag}finding the serial…`);
-        const r = await api.post<{ serial: string; confident: boolean; note: string }>(`/inventory/${item.id}/find-serial`).catch((e: Error) => ({ serial: "", confident: false, note: e.message }));
-        out.push({ id: item.id, pictures: b.files.length, ...r });
+        const r = await api.post<{ serial: string; confident: boolean; note: string; merged?: boolean; item?: InventoryItem }>(`/inventory/${item.id}/find-serial`)
+          .catch((e: Error) => ({ serial: "", confident: false, note: e.message, merged: false, item: undefined }));
+        // Already in inventory: the new pictures went on that building, so point at it.
+        out.push({ id: r.item?.id ?? item.id, pictures: b.files.length, serial: r.serial, confident: r.confident, note: r.note, merged: r.merged });
         refresh();
       }
       return out;
@@ -418,7 +422,7 @@ function AddBuilding({ onClose }: { onClose: () => void }) {
   });
 
   if (results) {
-    const unsure = results.filter((r) => !r.serial || r.note || !r.confident).length;
+    const unsure = results.filter((r) => !r.serial || (r.note && !r.merged) || !r.confident).length;
     return (
       <Modal title={`Added ${results.length} building${results.length === 1 ? "" : "s"}`} onClose={onClose}>
         <div className="form">
