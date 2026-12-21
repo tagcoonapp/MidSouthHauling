@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CALL_STATUSES, JOB_TYPES, notifiesCustomer, schedulingNotesFor, type CallStatus, type JobType, type Me, type OfficeJob, type TeamMember } from "../../../shared/domain";
+import { CALL_STATUSES, FREE_DELIVERY_MILES, JOB_TYPES, notifiesCustomer, schedulingNotesFor, type CallStatus, type JobType, type Me, type OfficeJob, type TeamMember } from "../../../shared/domain";
 import { api } from "../api";
 import { CallPill, ErrorText, PhotoGrid, StagePill } from "../components/bits";
 import { DownloadPhotos } from "../components/DownloadPhotos";
@@ -101,6 +101,7 @@ export function JobDrawer({ id, me, drivers, onClose }: { id: string; me: Me; dr
               </span>
             </div>
             <ErrorText error={patch.error || del.error || uploadPdf.error || reopen.error} />
+            {(job.jobType === "new" || job.jobType === "used") && job.stage !== "approved" && <MileageFee jobId={job.id} canEdit={canEdit} />}
             {job.stage === "approved" && me.permissions.approveExpenses && (
               <div className="reopen-box">
                 <span>Approved jobs are locked. Wrong job type, serial or amount?</span>
@@ -252,6 +253,32 @@ export function JobDrawer({ id, me, drivers, onClose }: { id: string; me: Me; dr
           </>
         )}
       </aside>
+    </div>
+  );
+}
+
+/** Far delivery: the mileage fee ($4.50 a mile over 50), big at the top so it's in front of you on the call. */
+function MileageFee({ jobId, canEdit }: { jobId: string; canEdit: boolean }) {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["mileage-fee", jobId], queryFn: () => api.get<{ miles: number | null; feeCents: number; off: boolean; lot: string }>(`/far-deliveries/job/${jobId}`) });
+  const set = useMutation({
+    mutationFn: (off: boolean) => api.post(`/far-deliveries/job/${jobId}/fee`, { off }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["mileage-fee", jobId] }); qc.invalidateQueries({ queryKey: ["board"] }); },
+  });
+  const d = q.data;
+  if (!d || !d.feeCents) return null;
+  const over = (d.miles ?? 0) - FREE_DELIVERY_MILES;
+  if (d.off) return (
+    <div className="mileage-off small">Mileage fee removed ({d.miles} mi from {d.lot || "the lot"}). {canEdit && <button className="link-btn small" onClick={() => set.mutate(false)}>Put it back</button>}</div>
+  );
+  return (
+    <div className="mileage-fee" role="alert">
+      <div>
+        <div className="mf-label">📏 MILEAGE FEE</div>
+        <div className="mf-amount">{money(d.feeCents)}</div>
+        <div className="mf-why">{d.miles} road miles from {d.lot || "the lot"}: {over} over {FREE_DELIVERY_MILES} × $4.50</div>
+      </div>
+      {canEdit && <button className="btn small" disabled={set.isPending} onClick={() => confirm("Remove the mileage fee for this job?") && set.mutate(true)}>Remove fee</button>}
     </div>
   );
 }

@@ -869,3 +869,10 @@ label.btn { cursor: pointer; }
 .corner-send { display: flex; gap: 8px; align-items: flex-end; margin-top: 10px; }
 .corner-send textarea { flex: 1; }
 .corner-badge { background: rgb(255 255 255) !important; color: rgb(158 27 50) !important; font-weight: 800; }
+.mileage-fee { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 10px 0; padding: 14px 16px; border-radius: 12px;
+  background: rgb(234 88 12); color: #fff; border: 3px solid rgb(254 215 170); }
+.mileage-fee .mf-label { font-size: 12px; font-weight: 800; letter-spacing: .6px; }
+.mileage-fee .mf-amount { font-size: 30px; font-weight: 900; line-height: 1.1; }
+.mileage-fee .mf-why { font-size: 13px; opacity: .95; }
+.mileage-off { margin: 8px 0; color: var(--mute); }
+.far-tag.off { opacity: .6; }

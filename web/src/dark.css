@@ -345,3 +345,5 @@ html[data-theme="dark"], :where(:root[data-theme="dark"]) body { background: var
 :where(:root[data-theme="dark"]) .corner-msg.mine { background: var(--tint); }
 :where(:root[data-theme="dark"]) .corner-new { color: var(--pri); border-top: 1px solid var(--pri); }
 :where(:root[data-theme="dark"]) .corner-badge { background: rgb(255 255 255) !important; color: rgb(158 27 50) !important; }
+:where(:root[data-theme="dark"]) .mileage-fee { background: rgb(234 88 12); color: #fff; border: 3px solid rgb(254 215 170); }
+:where(:root[data-theme="dark"]) .mileage-off { color: var(--mute); }

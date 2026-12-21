@@ -328,6 +328,8 @@ export interface OfficeJob extends DriverJob {
   /** Back in the pipeline because it wasn't submitted on this day. */
   /** New/Used: road miles from the lot to the customer (over 50 is flagged). */
   deliveryMiles?: number | null;
+  /** The scheduler removed the mileage fee for this job. */
+  mileageFeeOff?: boolean;
   missedDate?: string | null;
   events?: JobEvent[];
   /** Live expense draft (submitted jobs, scheduler only). */
@@ -571,3 +573,12 @@ export interface CustomerMessage {
 
 /** Repos and INV hauls have no customer to tell. */
 export const notifiesCustomer = (jobType: string) => !["repo", "attempted_repo", "inv_haul"].includes(jobType);
+
+/** Deliveries over this many road miles from the lot pay a mileage fee. */
+export const FREE_DELIVERY_MILES = 50;
+export const MILEAGE_FEE_PER_MILE_CENTS = 450;
+/** $4.50 for every mile over 50 (whole miles); 0 when 50 or under. */
+export function mileageFeeCents(miles: number | null | undefined): number {
+  if (miles === null || miles === undefined) return 0;
+  return Math.max(0, Math.round(miles) - FREE_DELIVERY_MILES) * MILEAGE_FEE_PER_MILE_CENTS;
+}

@@ -66,6 +66,7 @@ export interface JobRow {
   missed_dismissed_at?: string | null;
   sent_back_at?: string | null;
   delivery_miles?: number | null;
+  mileage_fee_off?: number;
   sent_back_reason?: string;
   lat?: number | null;
   lng?: number | null;
@@ -163,6 +164,7 @@ export function toOfficeJob(r: JobRow, photos: PhotoRow[]): OfficeJob {
     helperDriverName: r.helper_name ?? null,
     helperDriverColor: r.helper_color ?? null,
     deliveryMiles: (r.job_type === "new" || r.job_type === "used") ? r.delivery_miles ?? null : null,
+    mileageFeeOff: !!r.mileage_fee_off,
     missedDate: r.stage === "pipeline" ? r.missed_date ?? null : null,
   };
 }

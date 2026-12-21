@@ -182,3 +182,8 @@ export function FarDeliveriesAlert() {
     </div>
   );
 }
+
+/** Works out road miles for New/Used deliveries in the background (a few each time the Schedule page opens). Shows nothing. */
+export function useDeliveryMilesCheck() {
+  useQuery({ queryKey: ["far-deliveries"], queryFn: () => api.get<unknown[]>("/far-deliveries"), refetchInterval: 600_000 });
+}
