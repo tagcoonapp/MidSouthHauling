@@ -80,6 +80,11 @@ describe("Moody and serial fallback", () => {
   it("prices from the happy sheet serial when the job has none", () => {
     expect(pricingSerial("", sample)).toEqual({ serial: "ULBC-266321-1024-060323", fromPhoto: true });
     expect(pricingSerial("UCC-1-1232-1", sample)).toEqual({ serial: "UCC-1-1232-1", fromPhoto: false });
+    // The plate wins over the driver's handwriting when the whole plate was read.
+    expect(pricingSerial("", { ...sample, serialOnBuilding: "USUTX-229727-1024-050124", serialOnHappySheet: "USUTK-229727-1024-050124" }))
+      .toEqual({ serial: "USUTX-229727-1024-050124", fromPhoto: true });
+    // A job serial that doesn't read as a size falls back to the plate.
+    expect(pricingSerial("229727", { ...sample, serialOnBuilding: "USUTX-229727-1024-050124" }).serial).toBe("USUTX-229727-1024-050124");
   });
 });
 

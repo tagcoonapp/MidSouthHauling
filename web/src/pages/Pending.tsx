@@ -163,7 +163,7 @@ function PendingCard({ job: j }: { job: OfficeJob }) {
             <div key={c.text} className={`check ${c.ok ? "ok" : "warn"}`}>{c.ok ? "✅" : "⚠️"} <div>{c.text}</div></div>
           ))}
           {d.problems.filter((p) => !p.startsWith("Driver wrote") && !p.startsWith("Photos: ")).map((p) => (
-            <div key={p} className="check warn">⚠️ <div>{p}</div></div>
+            <div key={p} className="check warn">⚠️ <div>{p}{/^\S+ \d+x\d+ isn't on the price sheet/.test(p) && <AddToPriceSheet problem={p} onSaved={refresh} />}</div></div>
           ))}
         </div>
 
@@ -321,6 +321,21 @@ function PrivateMovePaid({ job, onSave }: { job: OfficeJob; onSave: (v: string |
           onChange={(e) => setV(e.target.value.replace(/[^\d.]/g, ""))} onBlur={() => v !== saved && onSave(v === "" ? null : v)} />
       </label>
       <div className="muted small">Not expensed. The driver gets their haul % of this amount.</div>
+    </div>
+  );
+}
+
+/** "SUTX 10x24 isn't on the price sheet": type its list price once and it's saved to the sheet for every job. */
+function AddToPriceSheet({ problem, onSaved }: { problem: string; onSaved: () => void }) {
+  const m = problem.match(/^(\S+) (\d+)x(\d+)/)!;
+  const [price, setPrice] = useState("");
+  const save = useMutation({ mutationFn: () => api.post("/pricing/price-row", { style: m[1], width: m[2], length: m[3], price }), onSuccess: onSaved });
+  return (
+    <div className="row-wrap" style={{ gap: 6, marginTop: 6 }}>
+      <span className="small">List price for {m[1]} {m[2]}x{m[3]} $</span>
+      <input value={price} inputMode="decimal" placeholder="e.g. 6195" style={{ width: 110 }} onChange={(e) => setPrice(e.target.value.replace(/[^\d.]/g, ""))} />
+      <button className="btn small pri" disabled={!price || save.isPending} onClick={() => save.mutate()}>Add to price sheet</button>
+      <ErrorText error={save.error} />
     </div>
   );
 }

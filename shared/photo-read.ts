@@ -134,8 +134,17 @@ function lastNamesMatch(a: string, b: string): boolean {
 export const isMoodyLot = (lot: string | null | undefined) => !!lot && /\bmood(y|ie)\b/i.test(lot);
 
 /** The serial to price from: the job's, or the happy sheet's if the job has none. */
+/**
+ * The serial the expense is priced by: the job's own serial when it reads as a size, otherwise the serial plate on the
+ * building, and only then the driver's handwriting on the happy sheet.
+ */
 export function pricingSerial(jobSerial: string, read: PhotoRead | null): { serial: string; fromPhoto: boolean } {
-  if (jobSerial.trim()) return { serial: jobSerial, fromPhoto: false };
-  const s = read?.serialOnHappySheet || read?.serialOnBuilding || "";
-  return { serial: s, fromPhoto: !!s && !!parseSerial(s) };
+  if (jobSerial.trim() && parseSerial(jobSerial)) return { serial: jobSerial, fromPhoto: false };
+  // A plate read whole starts with the "U" (or "J") prefix; one with the start cut off would read as the wrong style.
+  const plate = read?.serialOnBuilding ?? "";
+  const plateWhole = /^[UJ][A-Z]+-/i.test(plate.trim());
+  for (const s of plateWhole ? [plate, read?.serialOnHappySheet] : [read?.serialOnHappySheet, plate]) {
+    if (s && parseSerial(s)) return { serial: s, fromPhoto: true };
+  }
+  return { serial: jobSerial, fromPhoto: false };
 }

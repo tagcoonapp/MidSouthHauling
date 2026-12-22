@@ -26,6 +26,18 @@ pricingRoutes.put("/prices", async (c) => {
   return c.json({ ...(await loadPricing(c.env.DB)), saved: rows.length, skipped: bad });
 });
 
+/** Add (or change) one size on the price sheet, e.g. from a Pending job whose size wasn't on it. */
+pricingRoutes.post("/price-row", async (c) => {
+  const b = await c.req.json().catch(() => ({}));
+  const style = typeof b.style === "string" ? b.style.trim().toUpperCase() : "";
+  const width = Number(b.width), length = Number(b.length);
+  const dollars = Number(String(b.price ?? "").replace(/[$,\s]/g, ""));
+  if (!/^[A-Z]{1,6}$/.test(style) || !(width > 0 && width < 30) || !(length > 0 && length < 80)) return c.json({ error: "That size doesn't look right." }, 400);
+  if (!(dollars > 0 && dollars < 200_000)) return c.json({ error: "Type the list price in dollars." }, 400);
+  await c.env.DB.prepare("INSERT OR REPLACE INTO price_list (style, width, length, price_cents) VALUES (?, ?, ?, ?)").bind(style, width, length, Math.round(dollars * 100)).run();
+  return c.json({ ok: true });
+});
+
 /** Replaces the repo grid. Each cell is "$300" (flat) or "5%" (of list price, plus escort fees). */
 pricingRoutes.put("/repo-rates", async (c) => {
   const b = await c.req.json().catch(() => ({}));
