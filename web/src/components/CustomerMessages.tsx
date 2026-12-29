@@ -93,6 +93,8 @@ export function CustomerMessagesPage() {
               help={d.sms.ready ? `Sent from ${d.sms.from} to the phone on the job. Customers can reply STOP.` : "Needs a Twilio number. Add it in Cloudflare and this switch turns on."} />
           </div>
 
+          <BulkEmail />
+
           <div className="card mt">
             <div className="row-wrap" style={{ gap: 6 }}>
               <b style={{ marginRight: 8 }}>What customers get</b>
@@ -192,6 +194,80 @@ function SentLog() {
               <button className="btn small" disabled={log.isFetching} onClick={() => setPages(pages + 1)}>{log.isFetching ? "Loading…" : "Show more"}</button>
             </div>
           )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** One email to every customer waiting in the pipeline (not on the schedule yet), e.g. to say deliveries are running behind. */
+function BulkEmail() {
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const q = useQuery({
+    queryKey: ["notify-bulk"],
+    queryFn: () => api.get<{ ready: boolean; recipients: { id: string; name: string; email: string }[]; noEmail: number; officePhone: string }>("/notify/bulk"),
+    enabled: open,
+  });
+  const [subject, setSubject] = useState("An update on your building delivery");
+  const [text, setText] = useState("");
+  const [showList, setShowList] = useState(false);
+  const [progress, setProgress] = useState<{ sent: number; failed: number; total: number; done: boolean } | null>(null);
+  const body = text || `Hi {first},
+
+We wanted to let you know we're running behind on deliveries right now, so it may take a little longer than usual to get your building to you. You're still on our list, and we'll call you as soon as we have a day for you.
+
+Thank you for your patience!
+Mid South Hauling
+${q.data?.officePhone ?? "(256) 399-3562"}`;
+  const send = useMutation({
+    mutationFn: async () => {
+      const bulkId = crypto.randomUUID();
+      let sent = 0, failed = 0, total = q.data?.recipients.length ?? 0;
+      setProgress({ sent, failed, total, done: false });
+      for (let guard = 0; guard < 50; guard++) {
+        const r = await api.post<{ sent: number; failed: number; left: number; total: number }>("/notify/bulk/send", { bulkId, subject, text: body });
+        sent += r.sent; failed += r.failed; total = r.total;
+        setProgress({ sent, failed, total, done: false });
+        if (r.left <= 0 || r.sent + r.failed === 0) break;
+      }
+      setProgress({ sent, failed, total, done: true });
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ["notify-log"] }),
+  });
+  const d = q.data;
+  const n = d?.recipients.length ?? 0;
+  return (
+    <div className="card mt">
+      <div className="row">
+        <b>📣 Email everyone not on the schedule yet</b>
+        <button className="btn small" onClick={() => setOpen(!open)}>{open ? "Close" : "Write an email"}</button>
+      </div>
+      {open && (
+        <div className="form mt">
+          <div className="muted small">Goes to every customer waiting in the pipeline who has an email. Repos and INV hauls are left out. Write {"{first}"} for the customer's first name.</div>
+          <label>Subject<input value={subject} onChange={(e) => setSubject(e.target.value)} /></label>
+          <label>Message<textarea rows={9} value={body} onChange={(e) => setText(e.target.value)} /></label>
+          {d && (
+            <div className="small">
+              <b>{n} customer{n === 1 ? "" : "s"}</b> will get it{d.noEmail ? ` · ${d.noEmail} waiting customer${d.noEmail === 1 ? " has" : "s have"} no email, so they won't` : ""}.{" "}
+              {n > 0 && <button className="link-btn small" onClick={() => setShowList(!showList)}>{showList ? "Hide list" : "See who"}</button>}
+              {showList && <div className="muted" style={{ marginTop: 6, maxHeight: 180, overflowY: "auto" }}>{d.recipients.map((r) => <div key={r.id}>{r.name} · {r.email}</div>)}</div>}
+            </div>
+          )}
+          {d && !d.ready && <div className="error">Email isn't set up, so this can't send yet.</div>}
+          <ErrorText error={send.error || q.error} />
+          {progress && (
+            <div className={progress.done ? "ok-box" : "muted small"}>
+              {progress.done ? "✓ Done: " : "Sending… "}{progress.sent} sent{progress.failed ? `, ${progress.failed} failed (see the list below)` : ""}{!progress.done ? ` of ${progress.total}` : ""}.
+            </div>
+          )}
+          <div className="row-end">
+            <button className="btn pri" disabled={!d?.ready || !n || !subject.trim() || send.isPending || progress?.done === true}
+              onClick={() => confirm(`Email ${n} customer${n === 1 ? "" : "s"} now? This can't be undone.`) && send.mutate()}>
+              {send.isPending ? "Sending…" : `Send to ${n} customer${n === 1 ? "" : "s"}`}
+            </button>
+          </div>
         </div>
       )}
     </div>

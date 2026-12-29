@@ -182,7 +182,7 @@ export async function notifyJob(env: Env, jobId: string, userId: string | null =
   const job = await env.DB.prepare("SELECT id, customer_name, job_type, phone, email FROM jobs WHERE id = ?").bind(jobId).first<NotifyJob>();
   if (!job || !notifiesCustomer(job.job_type)) return { email: "not a customer job", sms: "not a customer job" };
   const on = userId ? { email: true, sms: true } : await notifySettings(env.DB);
-  const { results: prior } = await env.DB.prepare("SELECT channel, status FROM customer_messages WHERE job_id = ?").bind(jobId).all<{ channel: string; status: string }>();
+  const { results: prior } = await env.DB.prepare("SELECT channel, status FROM customer_messages WHERE job_id = ? AND detail NOT LIKE 'bulk:%'").bind(jobId).all<{ channel: string; status: string }>();
   // Automatic sends go once per channel, and stop trying after 3 failures.
   const sentBefore = (ch: string) => !userId && (prior.some((p) => p.channel === ch && p.status === "sent") || prior.filter((p) => p.channel === ch).length >= 3);
   const m = messageFor(job);

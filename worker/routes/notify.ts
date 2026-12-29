@@ -98,3 +98,66 @@ notifyRoutes.post("/jobs/:id/send", async (c) => {
   const r = await notifyJob(c.env, c.req.param("id"), c.get("user").id);
   return c.json(r);
 });
+
+// ---------- One email to every customer waiting in the pipeline (not on the schedule yet), e.g. "we're running behind" ----------
+
+interface Waiting { id: string; customer_name: string; email: string }
+/** Pipeline customers with an email (repos, attempted repos and INV hauls aren't customer jobs). One per email address. */
+async function waitingCustomers(db: D1Database): Promise<{ list: Waiting[]; noEmail: number }> {
+  const { results } = await db.prepare(
+    `SELECT id, customer_name, email FROM jobs WHERE stage = 'pipeline' AND job_type NOT IN ('repo', 'attempted_repo', 'inv_haul')
+     ORDER BY created_at, id`,
+  ).all<Waiting>();
+  const seen = new Set<string>();
+  const list: Waiting[] = [];
+  let noEmail = 0;
+  for (const r of results) {
+    const e = (r.email ?? "").trim().toLowerCase();
+    if (!validEmail(e)) { noEmail++; continue; }
+    if (seen.has(e)) continue;
+    seen.add(e);
+    list.push({ ...r, email: e });
+  }
+  return { list, noEmail };
+}
+const firstName = (n: string) => { const b = n.split("|")[0]!.trim(); const p = b.includes(",") ? b.split(",")[1]!.trim() : b; const f = p.split(/\s+/)[0] ?? ""; return f ? f[0]!.toUpperCase() + f.slice(1).toLowerCase() : ""; };
+
+notifyRoutes.get("/bulk", async (c) => {
+  const { list, noEmail } = await waitingCustomers(c.env.DB);
+  return c.json({ ready: emailReady(c.env), recipients: list.map((r) => ({ id: r.id, name: r.customer_name.split("|")[0]!.trim(), email: r.email })), noEmail, officePhone: OFFICE_PHONE });
+});
+
+/**
+ * Send the next batch (up to 20) of one bulk email. The page calls this until done. Each recipient gets it once per
+ * bulkId, so a retried or repeated call never emails anyone twice. "{first}" in the text becomes the customer's first name.
+ */
+notifyRoutes.post("/bulk/send", async (c) => {
+  if (!emailReady(c.env)) return c.json({ error: "Email isn't set up." }, 400);
+  const b = await c.req.json().catch(() => ({}));
+  const bulkId = typeof b.bulkId === "string" && /^[a-z0-9-]{8,60}$/i.test(b.bulkId) ? b.bulkId : "";
+  const subject = typeof b.subject === "string" ? b.subject.trim().slice(0, 150) : "";
+  const text = typeof b.text === "string" ? b.text.trim().slice(0, 5000) : "";
+  if (!bulkId || !subject || !text) return c.json({ error: "Write a subject and a message." }, 400);
+  const tag = `bulk:${bulkId}`;
+  const { list } = await waitingCustomers(c.env.DB);
+  const { results: done } = await c.env.DB.prepare("SELECT job_id FROM customer_messages WHERE detail = ?").bind(tag).all<{ job_id: string }>();
+  const already = new Set(done.map((d) => d.job_id));
+  const todo = list.filter((r) => !already.has(r.id)).slice(0, 20);
+  let sent = 0, failed = 0;
+  for (const r of todo) {
+    const fn = firstName(r.customer_name);
+    const body = text.replace(/\{first\}/g, fn || "there");
+    try {
+      await sendEmail(c.env, r.email, { subject, text: body });
+      sent++;
+      await c.env.DB.prepare("INSERT INTO customer_messages (id, job_id, channel, to_addr, status, detail, body, sent_by) VALUES (?, ?, 'email', ?, 'sent', ?, ?, ?)")
+        .bind(newId(), r.id, r.email, tag, body, c.get("user").id).run();
+    } catch (e) {
+      failed++;
+      await c.env.DB.prepare("INSERT INTO customer_messages (id, job_id, channel, to_addr, status, detail, body, sent_by) VALUES (?, ?, 'email', ?, 'failed', ?, ?, ?)")
+        .bind(newId(), r.id, r.email, tag, `${e instanceof Error ? e.message : String(e)}`.slice(0, 300), c.get("user").id).run();
+    }
+  }
+  const left = list.filter((r) => !already.has(r.id)).length - todo.length;
+  return c.json({ sent, failed, left, total: list.length });
+});
