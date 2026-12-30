@@ -3,6 +3,7 @@ import { isOrderForm, orderProblems, ORDER_FILES, ORDER_FORM_LABELS, rtoFields, 
 import { lotName } from "../../shared/inventory";
 import { RETAIL_NAMES, salesSize, serialStyleSize } from "../../shared/retailPrices";
 import { salesPrices } from "../../shared/sales";
+import { inventoryAccess } from "../../shared/domain";
 import { newId, requirePermission } from "../auth";
 import type { AppEnv } from "../env";
 import { effectivePrice, loadDiscounts, priceSerial, type ItemRow } from "../inventory";
@@ -131,6 +132,29 @@ publicOrderRoutes.post("/:token", async (c) => {
 
 // ---------- Office: orders (scheduler and owners only) ----------
 
+/** Order links: anyone who can edit inventory (Brett, and his test account on his phone). Orders themselves stay office-only. */
+export const orderLinkRoutes = new Hono<AppEnv>();
+orderLinkRoutes.use("*", async (c, next) => {
+  if (inventoryAccess(c.get("user")) !== "edit") return c.json({ error: "Only Brett can send order forms." }, 403);
+  await next();
+});
+/** One building's three order links (made the first time they're asked for). */
+orderLinkRoutes.get("/:itemId", async (c) => {
+  const id = c.req.param("itemId");
+  let row = await c.env.DB.prepare("SELECT order_token FROM inventory WHERE id = ?").bind(id).first<{ order_token: string | null }>();
+  if (!row) return c.json({ error: "Building not found." }, 404);
+  if (!row.order_token) {
+    const token = b64(crypto.getRandomValues(new Uint8Array(12))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    await c.env.DB.prepare("UPDATE inventory SET order_token = ? WHERE id = ? AND order_token IS NULL").bind(token, id).run();
+    row = await c.env.DB.prepare("SELECT order_token FROM inventory WHERE id = ?").bind(id).first<{ order_token: string | null }>();
+  }
+  const u = new URL(c.req.url);
+  const base = /^(localhost|127\.)/.test(u.hostname) ? u.origin : `https://${u.host}`;
+  const t = row!.order_token!;
+  return c.json({ cash: `${base}/order/${t}?f=cash`, rto_card: `${base}/order/${t}?f=rto_card`, rto: `${base}/order/${t}?f=rto` });
+});
+
+
 export const orderRoutes = new Hono<AppEnv>();
 orderRoutes.use("*", requirePermission("viewFinancial"));
 
@@ -153,22 +177,6 @@ orderRoutes.get("/", async (c) => {
 orderRoutes.get("/count", async (c) => {
   const r = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM orders WHERE status = 'new'").first<{ n: number }>();
   return c.json({ new: r?.n ?? 0 });
-});
-
-/** One building's three order links (made the first time they're asked for). */
-orderRoutes.get("/links/:itemId", async (c) => {
-  const id = c.req.param("itemId");
-  let row = await c.env.DB.prepare("SELECT order_token FROM inventory WHERE id = ?").bind(id).first<{ order_token: string | null }>();
-  if (!row) return c.json({ error: "Building not found." }, 404);
-  if (!row.order_token) {
-    const token = b64(crypto.getRandomValues(new Uint8Array(12))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-    await c.env.DB.prepare("UPDATE inventory SET order_token = ? WHERE id = ? AND order_token IS NULL").bind(token, id).run();
-    row = await c.env.DB.prepare("SELECT order_token FROM inventory WHERE id = ?").bind(id).first<{ order_token: string | null }>();
-  }
-  const u = new URL(c.req.url);
-  const base = /^(localhost|127\.)/.test(u.hostname) ? u.origin : `https://${u.host}`;
-  const t = row!.order_token!;
-  return c.json({ cash: `${base}/order/${t}?f=cash`, rto_card: `${base}/order/${t}?f=rto_card`, rto: `${base}/order/${t}?f=rto` });
 });
 
 orderRoutes.get("/:id", async (c) => {

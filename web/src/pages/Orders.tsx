@@ -157,7 +157,7 @@ function OrderModal({ id, onClose }: { id: string; onClose: () => void }) {
 /** Inventory: a building's three order links to copy and send. */
 export function OrderLinks({ itemId }: { itemId: string }) {
   const [show, setShow] = useState(false);
-  const q = useQuery({ queryKey: ["order-links", itemId], queryFn: () => api.get<Record<OrderForm, string>>(`/orders/links/${itemId}`), enabled: show });
+  const q = useQuery({ queryKey: ["order-links", itemId], queryFn: () => api.get<Record<OrderForm, string>>(`/order-links/${itemId}`), enabled: show });
   const [copied, setCopied] = useState<string | null>(null);
   const copy = async (k: OrderForm) => {
     const url = q.data![k];
