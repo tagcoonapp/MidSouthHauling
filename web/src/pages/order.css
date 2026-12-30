@@ -1,5 +1,6 @@
 /* Public order form: Jotform-like look (light, Premier teal), the same in light and dark mode. */
-.order-page { min-height: 100vh; background: #f1f5ff; color: #2c3345; padding: 0 0 40px; font-size: 16px; }
+.order-page { min-height: 100vh; background: #f1f5ff; color: #2c3345; padding: 0 0 40px; font-size: 16px; color-scheme: light; }
+.order-page input[type=radio], .order-page input[type=checkbox] { appearance: auto; background: #fff; border: 1px solid #b8bdc9; accent-color: #005875; padding: 0; }
 .order-page .op-header { background: #005875; padding: 18px; text-align: center; }
 .order-page .op-header img { max-height: 110px; max-width: 80%; }
 .order-page .op-card { max-width: 720px; margin: 16px auto 0; background: #fff; border: 1px solid #e6e6e6; border-radius: 10px; box-shadow: 0 4px 16px rgb(0 0 0 / .06); }
