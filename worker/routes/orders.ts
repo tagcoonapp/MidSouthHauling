@@ -1,7 +1,7 @@
 import { Hono } from "hono";
-import { isOrderForm, orderProblems, ORDER_FILES, ORDER_FORM_LABELS, type OrderAnswers, type OrderForm } from "../../shared/orders";
+import { isOrderForm, orderProblems, ORDER_FILES, ORDER_FORM_LABELS, rtoFields, rtoStyle, type OrderAnswers, type OrderForm } from "../../shared/orders";
 import { lotName } from "../../shared/inventory";
-import { salesSize } from "../../shared/retailPrices";
+import { RETAIL_NAMES, salesSize, serialStyleSize } from "../../shared/retailPrices";
 import { salesPrices } from "../../shared/sales";
 import { newId, requirePermission } from "../auth";
 import type { AppEnv } from "../env";
@@ -45,7 +45,7 @@ async function buildingFor(env: AppEnv["Bindings"], token: string) {
       title: row.title || salesSize(ps) || "Portable building",
       building: salesSize(ps), serial: row.serial, condition: ep.condition, lot: row.lot ? lotName(row.lot) : "",
       available: row.status === "available",
-      cashCents: ep.cents, downCents: sp.downCents, monthlyCents: sp.monthlyCents,
+      cashCents: ep.cents, downCents: sp.downCents, monthlyCents: sp.monthlyCents, sheetCents: ep.sheet,
       photo: cover ? `/api/public/orders/${token}/photo` : null,
     },
   };
@@ -109,10 +109,10 @@ publicOrderRoutes.post("/:token", async (c) => {
   const nm = `${a.name.first.trim()} ${a.name.last.trim()}`;
   const addr = [a.address.street, a.address.street2, a.address.city, `${a.address.state} ${a.address.zip}`].map((x) => x?.trim()).filter(Boolean).join(", ");
   await c.env.DB.prepare(
-    `INSERT INTO orders (id, item_id, form, name, email, phone, address, building, serial, lot, price_cents, down_cents, monthly_cents, pay_plan, data_enc)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO orders (id, item_id, form, name, email, phone, address, building, serial, lot, price_cents, down_cents, monthly_cents, pay_plan, data_enc, sheet_cents, condition)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).bind(id, b.row.id, which, nm.slice(0, 120), a.email.trim().slice(0, 200), a.phone.trim().slice(0, 40), addr.slice(0, 400),
-    i.building, i.serial, i.lot, i.cashCents, i.downCents, i.monthlyCents, which === "cash" ? a.payPlan ?? "" : "", await sealJson(c.env, clean)).run();
+    i.building, i.serial, i.lot, i.cashCents, i.downCents, i.monthlyCents, which === "cash" ? a.payPlan ?? "" : "", await sealJson(c.env, clean), i.sheetCents, i.condition).run();
   for (const f of files) {
     const fid = newId();
     const key = `orders/${id}/${fid}`;
@@ -137,7 +137,7 @@ orderRoutes.use("*", requirePermission("viewFinancial"));
 interface OrderRow {
   id: string; item_id: string | null; form: OrderForm; status: string; name: string; email: string; phone: string; address: string;
   building: string; serial: string; lot: string; price_cents: number | null; down_cents: number | null; monthly_cents: number | null;
-  pay_plan: string; data_enc: string; created_at: string; processed_at: string | null; card_deleted_at: string | null; rto_entered_at: string | null;
+  pay_plan: string; data_enc: string; created_at: string; sheet_cents?: number | null; condition?: string; processed_at: string | null; card_deleted_at: string | null; rto_entered_at: string | null;
 }
 const summary = (r: OrderRow) => ({
   id: r.id, itemId: r.item_id, form: r.form, status: r.status, name: r.name, email: r.email, phone: r.phone, address: r.address,
@@ -175,7 +175,15 @@ orderRoutes.get("/:id", async (c) => {
   const r = await c.env.DB.prepare("SELECT * FROM orders WHERE id = ?").bind(c.req.param("id")).first<OrderRow>();
   if (!r) return c.json({ error: "Order not found." }, 404);
   const { results: files } = await c.env.DB.prepare("SELECT id, kind, content_type FROM order_files WHERE order_id = ? ORDER BY created_at").bind(r.id).all<{ id: string; kind: string; content_type: string }>();
-  return c.json({ ...summary(r), answers: await openJson<OrderAnswers>(c.env, r.data_enc), files: files.map((f) => ({ id: f.id, kind: f.kind, url: `/api/orders/files/${f.id}` })) });
+  const answers = await openJson<OrderAnswers>(c.env, r.data_enc);
+  // RTO Streamline sheet: style and size from the serial (or the building's typed style/size), sheet price as of the order.
+  let sheet = r.sheet_cents ?? null, condition = r.condition || "new", style = "", width: number | null = null, length: number | null = null;
+  const item = r.item_id ? await c.env.DB.prepare("SELECT * FROM inventory WHERE id = ?").bind(r.item_id).first<ItemRow>() : null;
+  const ss = serialStyleSize((item ? priceSerial(item) : "") || r.serial);
+  if (ss) { style = rtoStyle(RETAIL_NAMES[ss.code] ?? ""); [width, length] = ss.size.split("x").map(Number) as [number, number]; }
+  if (item && sheet === null) { const ep = effectivePrice(item, await loadDiscounts(c.env.DB)); sheet = ep.sheet; if (!r.condition) condition = ep.condition; }
+  const rto = rtoFields({ condition, serial: r.serial, sheetCents: sheet, priceCents: r.price_cents, monthlyCents: r.monthly_cents }, answers, style, width, length);
+  return c.json({ ...summary(r), sheetCents: sheet, condition, answers, rto, files: files.map((f) => ({ id: f.id, kind: f.kind, url: `/api/orders/files/${f.id}` })) });
 });
 
 orderRoutes.get("/files/:fid", async (c) => {

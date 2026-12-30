@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { EMPLOYMENT_CHOICES, ORDER_AGREEMENTS, ORDER_FORM_LABELS, PAY_PLANS, type Address, type OrderAnswers, type OrderForm, type PayPlan, type Person } from "../../../shared/orders";
+import { EMPLOYMENT_CHOICES, ORDER_AGREEMENTS, ORDER_FORM_LABELS, PAY_PLANS, type Address, type OrderAnswers, type OrderForm, type PayPlan, type Person, type RtoField } from "../../../shared/orders";
 import { api } from "../api";
 import { ErrorText, Lightbox, Modal } from "../components/bits";
 import { fmtDateTime } from "../util";
@@ -10,7 +10,30 @@ interface OrderSummary {
   building: string; serial: string; lot: string; priceCents: number | null; downCents: number | null; monthlyCents: number | null;
   payPlan: string; createdAt: string; processedAt: string | null; cardDeletedAt: string | null; rtoEnteredAt: string | null;
 }
-interface OrderDetail extends OrderSummary { answers: OrderAnswers; files: { id: string; kind: string; url: string }[] }
+interface OrderDetail extends OrderSummary { answers: OrderAnswers; files: { id: string; kind: string; url: string }[]; rto: RtoField[]; sheetCents: number | null }
+
+/** The values to type into RTO Streamline, in page order, each with a copy button. */
+function RtoSheet({ fields }: { fields: RtoField[] }) {
+  const [copied, setCopied] = useState<string | null>(null);
+  let lastBar = "";
+  return (
+    <div className="rto-sheet">
+      {fields.map((f) => {
+        const head = f.bar !== lastBar ? (lastBar = f.bar) : null;
+        return (
+          <div key={f.bar + f.label}>
+            {head && <div className="small" style={{ fontWeight: 800, marginTop: 8 }}>{head}</div>}
+            <div className="copyrow">
+              <div className="k">{f.label}</div>
+              <div className="v">{f.value || <span className="muted">—</span>}{f.note && <div className="muted small">{f.note}</div>}</div>
+              {f.value && <div className="c-wrap"><button className="btn small" onClick={async () => { await navigator.clipboard?.writeText(f.value); setCopied(f.label); setTimeout(() => setCopied(null), 1200); }}>{copied === f.label ? "✓" : "Copy"}</button></div>}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 
 const usd = (c: number | null) => (c === null ? "—" : (c / 100).toLocaleString("en-US", { style: "currency", currency: "USD" }));
 const person = (p?: Person) => (p ? `${p.first} ${p.last}`.trim() : "");
@@ -106,6 +129,13 @@ function OrderModal({ id, onClose }: { id: string; onClose: () => void }) {
             <div key={f.id}><div className="small muted">Signature</div><img src={f.url} alt="Signature" style={{ maxWidth: 320, background: "#fff", borderRadius: 6 }} /></div>
           ))}
           {view !== null && <Lightbox urls={pics.map((f) => f.url)} start={view} onClose={() => setView(null)} />}
+          {o.form !== "cash" && (
+            <details className="mt">
+              <summary><b>RTO Streamline: what to enter</b></summary>
+              <div className="muted small" style={{ margin: "6px 0" }}>In page order. You enter the SSN, license number and card, and upload the ID. Ask yourself the customer source, own/rent, shop, siding and colors, and tax rate.</div>
+              <RtoSheet fields={o.rto} />
+            </details>
+          )}
           <ErrorText error={status.error || delCard.error} />
           <div className="row-wrap mt" style={{ gap: 8 }}>
             {o.form !== "cash" && (o.rtoEnteredAt

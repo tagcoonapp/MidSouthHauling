@@ -82,3 +82,61 @@ export function orderProblems(form: OrderForm, a: OrderAnswers, files: Set<strin
   if (!signed) out.push("your signature");
   return out;
 }
+
+// ---------- RTO Streamline: the values its contract pages ask for, worked out from an order ----------
+
+const STATE_NAMES: Record<string, string> = { AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California", CO: "Colorado", CT: "Connecticut", DE: "Delaware", DC: "Washington DC", FL: "Florida", GA: "Georgia", HI: "Hawaii", ID: "Idaho", IL: "Illinois", IN: "Indiana", IA: "Iowa", KS: "Kansas", KY: "Kentucky", LA: "Louisiana", ME: "Maine", MD: "Maryland", MA: "Massachusetts", MI: "Michigan", MN: "Minnesota", MS: "Mississippi", MO: "Missouri", MT: "Montana", NE: "Nebraska", NV: "Nevada", NH: "New Hampshire", NJ: "New Jersey", NM: "New Mexico", NY: "New York", NC: "North Carolina", ND: "North Dakota", OH: "Ohio", OK: "Oklahoma", OR: "Oregon", PA: "Pennsylvania", RI: "Rhode Island", SC: "South Carolina", SD: "South Dakota", TN: "Tennessee", TX: "Texas", UT: "Utah", VT: "Vermont", VA: "Virginia", WA: "Washington", WV: "West Virginia", WI: "Wisconsin", WY: "Wyoming" };
+export const stateName = (s: string) => { const t = (s ?? "").trim(); return STATE_NAMES[t.toUpperCase()] ?? t; };
+
+/** Our retail sheet style names → RTO Streamline's "Building Style" choices. */
+const RTO_STYLE: Record<string, string> = { "Lofted Garage": "Lofted Barn Garage", "Premier Garden Shed": "Premier Garden", "Premier Cottage Shed": "Premier Cottage" };
+export const rtoStyle = (sheetName: string) => RTO_STYLE[sheetName] ?? sheetName;
+/** RTO Assurance on a 60-month contract: $300 (RTO Assurance+) for new, $150 (RTO Assurance) for used. */
+export const rtoWarranty = (condition: string) => (condition === "used" ? { name: "RTO Assurance", cents: 15000 } : { name: "RTO Assurance+", cents: 30000 });
+
+export interface RtoField { bar: string; label: string; value: string; note?: string }
+const onlyDigits = (s?: string) => (s ?? "").replace(/\D/g, "");
+const fixed2 = (c: number) => (c / 100).toFixed(2);
+
+/** Everything to type into RTO Streamline for one order, in page order. Empty values are left for the dealer. */
+export function rtoFields(o: { condition: string; serial: string; sheetCents: number | null; priceCents: number | null; monthlyCents: number | null },
+  a: OrderAnswers, style: string, width: number | null, length: number | null): RtoField[] {
+  const disc = o.sheetCents !== null && o.priceCents !== null ? o.sheetCents - o.priceCents : null;
+  const w = rtoWarranty(o.condition);
+  const monthly = o.sheetCents !== null && disc !== null ? Math.round((o.sheetCents - disc + w.cents) / 27) : null;
+  const P = "1. Primary Customer", R = "2. Rental Information", E = "3. Employer and References";
+  const f: RtoField[] = [
+    { bar: P, label: "Name", value: `${a.name.first} ${a.name.last}`.trim() },
+    { bar: P, label: "Street Address", value: [a.address.street, a.address.street2].filter((x) => x?.trim()).join(" "), note: "Delivery address; compare to the license" },
+    { bar: P, label: "City", value: a.address.city },
+    { bar: P, label: "State", value: stateName(a.address.state), note: "Pick before Zip (reloads the page)" },
+    { bar: P, label: "Zip", value: onlyDigits(a.address.zip).slice(0, 5) },
+    { bar: P, label: "Same as Ordered By", value: "On", note: "Delivery is to this address" },
+    { bar: P, label: "Cell / Home / Work Phone", value: onlyDigits(a.phone), note: "Same number in all three" },
+    { bar: P, label: "Email", value: a.email },
+    { bar: P, label: "Social Sec #", value: "", note: "DEALER ENTERS" },
+    { bar: P, label: "Driver's License #, Date of Birth, Issue State/Dates", value: "", note: "From the license picture; DEALER ENTERS the license number" },
+    { bar: R, label: "Sales Price", value: o.sheetCents === null ? "" : fixed2(o.sheetCents), note: "The retail SHEET price, not the discounted price" },
+    { bar: R, label: "Building Condition", value: o.condition === "used" ? "On Lot Used" : "On Lot New" },
+    { bar: R, label: "Building Style", value: style },
+    { bar: R, label: "Inventory Number", value: o.serial },
+    { bar: R, label: "Size Width", value: width ? String(width) : "" },
+    { bar: R, label: "Size Length", value: length ? String(length) : "" },
+    { bar: R, label: "Purchase Type", value: "60 Month" },
+    { bar: R, label: "Warranty", value: `${w.name} ($${w.cents / 100})` },
+    { bar: R, label: "Option: Promotional Discount", value: disc ? `1 unit × -${fixed2(disc)}` : "", note: disc ? "Pick it, wait, Units 1, wait, then the negative price" : "No discount" },
+    { bar: R, label: "Check: Monthly Payment", value: monthly !== null ? `$${fixed2(monthly)}` : "", note: o.monthlyCents !== null ? `Our quote: $${fixed2(o.monthlyCents)} + tax` : undefined },
+  ];
+  if (a.employerName || a.employment || a.ref1) {
+    f.push(
+      { bar: E, label: "Self Employed/Retired", value: a.employment === "Self Employed" || a.employment === "Retired" ? "On" : "Off", note: a.employment || undefined },
+      { bar: E, label: "Employer", value: a.employerName ?? "" },
+      { bar: E, label: "Employer Address", value: [a.employerAddress?.street, a.employerAddress?.street2].filter((x) => x?.trim()).join(" ") },
+      { bar: E, label: "Employer City / State / Zip", value: [a.employerAddress?.city, stateName(a.employerAddress?.state ?? ""), onlyDigits(a.employerAddress?.zip).slice(0, 5)].filter(Boolean).join(", ") },
+      { bar: E, label: "Employer Phone", value: onlyDigits(a.employerPhone) },
+      { bar: E, label: "Reference 1 / Phone", value: a.ref1 ? `${a.ref1.first} ${a.ref1.last} · ${onlyDigits(a.ref1Phone)}` : "" },
+      { bar: E, label: "Reference 2 / Phone", value: a.ref2 ? `${a.ref2.first} ${a.ref2.last} · ${onlyDigits(a.ref2Phone)}` : "" },
+    );
+  }
+  return f;
+}
