@@ -1,3 +1,5 @@
+import { Lightbox } from "../components/bits";
+import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useMe } from "../App";
 import { Link, useParams } from "react-router-dom";
@@ -11,6 +13,7 @@ import { addressLine, fmtDay, jobTypeLabel } from "../util";
  * when entering the expense report in NetSuite.
  */
 export function JobPhotos() {
+  const [openAt, setOpenAt] = useState<number | null>(null);
   const { id } = useParams();
   const q = useQuery({ queryKey: ["job", id], queryFn: () => api.get<OfficeJob>(`/jobs/${id}`) });
   const me = useMe().data;
@@ -54,6 +57,7 @@ export function JobPhotos() {
           </table>
         </div>
       )}
+      {openAt !== null && <Lightbox urls={j.photos.map((p) => p.url)} start={openAt} onClose={() => setOpenAt(null)} />}
       {j.photos.length === 0 && <div className="card empty-state">No photos on this job.</div>}
       {j.photos.map((p, i) => (
         <figure key={p.id} className="card photo-full" id={`photo-${i + 1}`}>
@@ -64,7 +68,7 @@ export function JobPhotos() {
               <a href={`${p.url}?download=${encodeURIComponent(`${file}-${i + 1}`)}`}>Download</a>
             </span>
           </figcaption>
-          <img src={p.url} alt={`${name} photo ${i + 1} of ${j.photos.length}`} />
+          <img src={p.url} alt={`${name} photo ${i + 1} of ${j.photos.length}`} style={{ cursor: "zoom-in" }} onClick={() => setOpenAt(i)} />
         </figure>
       ))}
     </div>

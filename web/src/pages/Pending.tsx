@@ -109,6 +109,8 @@ function PendingCard({ job: j }: { job: OfficeJob }) {
   const [moody, setMoody] = useState(j.moody);
   const [escort, setEscort] = useState(j.escortCents === null ? "" : (j.escortCents / 100).toFixed(2));
   const [confirmProblems, setConfirmProblems] = useState(false);
+  // After a photo is added, replaced or deleted: refresh, and have Claude read the photos again so the checks match.
+  const photosChanged = () => { refresh(); api.post(`/jobs/${j.id}/read-photos`).then(refresh, refresh); };
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ["pending"] });
     qc.invalidateQueries({ queryKey: ["board"] });
@@ -132,7 +134,11 @@ function PendingCard({ job: j }: { job: OfficeJob }) {
 
       <div className="pending-body">
         <div>
-          <PhotoGrid photos={j.photos} editable={false} />
+          <PhotoGrid photos={j.photos} editable
+            onUpload={async (f) => { await uploadJobPhoto(j.id, f); photosChanged(); }}
+            onDelete={async (pid) => { await api.del(`/photos/${pid}`); photosChanged(); }}
+            onReplace={async (pid, f) => { await uploadJobPhoto(j.id, f); await api.del(`/photos/${pid}`); photosChanged(); }} />
+          <div className="muted small">You can add, replace or delete photos before approving. Claude re-reads them after a change.</div>
           {j.jobType === "delivery_attempt" && (
             <div className="note-box mt"><b>Delivery attempt:</b> {j.attemptReason || <span className="muted">no reason given</span>}
               <div className="muted small">Approving bills the attempt and puts the job back in the pipeline with this note.</div>
@@ -338,4 +344,10 @@ function AddToPriceSheet({ problem, onSaved }: { problem: string; onSaved: () =>
       <ErrorText error={save.error} />
     </div>
   );
+}
+
+async function uploadJobPhoto(jobId: string, f: File) {
+  const fd = new FormData();
+  fd.append("file", f);
+  await api.post(`/jobs/${jobId}/photos`, fd);
 }

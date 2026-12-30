@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { MAX_PHOTOS_PER_JOB, type CallStatus, type JobType, type Photo } from "../../../shared/domain";
 import { callLabel, compressImage, jobTypeLabel } from "../util";
 
@@ -76,11 +76,14 @@ export function PhotoGrid({
   editable,
   onUpload,
   onDelete,
+  onReplace,
 }: {
   photos: Photo[];
   editable: boolean;
   onUpload?: (f: File) => Promise<unknown>;
   onDelete?: (id: string) => Promise<unknown>;
+  /** Swap one photo for a new one (office review). */
+  onReplace?: (id: string, f: File) => Promise<unknown>;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -109,6 +112,18 @@ export function PhotoGrid({
         {photos.map((p) => (
           <div key={p.id} className="photo">
             <img src={p.url} alt="Job photo" loading="lazy" onClick={() => setView(p.url)} />
+            {editable && onReplace && (
+              <label className="photo-replace" title="Replace this photo">
+                ⟳ Replace
+                <input type="file" accept="image/*" hidden disabled={busy} onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!f) return;
+                  setErr(null); setBusy(true);
+                  try { await onReplace(p.id, await compressImage(f)); } catch (er) { setErr(er); } finally { setBusy(false); }
+                }} />
+              </label>
+            )}
             {editable && onDelete && (
               <button
                 className="photo-del"
@@ -132,11 +147,7 @@ export function PhotoGrid({
       </div>
       <input ref={input} type="file" accept="image/*" multiple hidden onChange={(e) => pick(e.target.files)} />
       <ErrorText error={err} />
-      {view && (
-        <div className="lightbox" onClick={() => setView(null)}>
-          <img src={view} alt="Job photo full size" />
-        </div>
-      )}
+      {view && <Lightbox urls={photos.map((p) => p.url)} start={Math.max(0, photos.findIndex((p) => p.url === view))} onClose={() => setView(null)} />}
     </div>
   );
 }
@@ -151,4 +162,30 @@ export function ThemeToggle({ className = "link-light" }: { className?: string }
     setDark(!dark);
   };
   return <button className={className} style={className === "link-light" ? { display: "block", marginTop: 6 } : undefined} onClick={flip} title={dark ? "Light mode" : "Dark mode"}>{className === "link-light" ? (dark ? "☀️ Light mode" : "🌙 Dark mode") : dark ? "☀️" : "🌙"}</button>;
+}
+
+/** Full-size photo viewer: arrows, swipe, arrow keys and Esc; "2 of 4" so you know where you are. */
+export function Lightbox({ urls, start, onClose }: { urls: string[]; start: number; onClose: () => void }) {
+  const [i, setI] = useState(start);
+  const n = urls.length;
+  const go = (d: number) => setI((k) => (k + d + n) % n);
+  const touchX = useRef<number | null>(null);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === "ArrowRight") go(1); else if (e.key === "ArrowLeft") go(-1); else if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="lightbox" onClick={onClose}
+      onTouchStart={(e) => { touchX.current = e.touches[0]!.clientX; }}
+      onTouchEnd={(e) => { const x0 = touchX.current; touchX.current = null; if (x0 === null || n < 2) return; const dx = e.changedTouches[0]!.clientX - x0; if (Math.abs(dx) > 50) go(dx < 0 ? 1 : -1); }}>
+      <img src={urls[i]} alt={`Photo ${i + 1} of ${n}`} onClick={(e) => e.stopPropagation()} />
+      {n > 1 && <>
+        <button className="lb-prev" aria-label="Previous photo" onClick={(e) => { e.stopPropagation(); go(-1); }}>‹</button>
+        <button className="lb-next" aria-label="Next photo" onClick={(e) => { e.stopPropagation(); go(1); }}>›</button>
+        <div className="lb-count">{i + 1} of {n}</div>
+      </>}
+      <button className="lb-close" aria-label="Close" onClick={(e) => { e.stopPropagation(); onClose(); }}>✕</button>
+    </div>
+  );
 }

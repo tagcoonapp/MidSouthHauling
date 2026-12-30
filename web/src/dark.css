@@ -347,3 +347,7 @@ html[data-theme="dark"], :where(:root[data-theme="dark"]) body { background: var
 :where(:root[data-theme="dark"]) .corner-badge { background: rgb(255 255 255) !important; color: rgb(158 27 50) !important; }
 :where(:root[data-theme="dark"]) .mileage-fee { background: rgb(234 88 12); color: #fff; border: 3px solid rgb(254 215 170); }
 :where(:root[data-theme="dark"]) .mileage-off { color: var(--mute); }
+:where(:root[data-theme="dark"]) .photo-replace { background: rgb(0 0 0 / .65); color: #fff; }
+:where(:root[data-theme="dark"]) .lightbox .lb-prev, :where(:root[data-theme="dark"]) .lightbox .lb-next { border: 0; background: rgb(0 0 0 / .55); color: #fff; }
+:where(:root[data-theme="dark"]) .lightbox .lb-count { background: rgb(0 0 0 / .6); color: #fff; }
+:where(:root[data-theme="dark"]) .lightbox .lb-close { border: 0; background: rgb(0 0 0 / .6); color: #fff; }
