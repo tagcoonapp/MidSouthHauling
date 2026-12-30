@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCornerUnread } from "../pages/Corner";
+import { useNewOrders } from "../pages/Orders";
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { ROLE_LABELS, type Me, type OfficeJob } from "../../../shared/domain";
@@ -28,8 +29,10 @@ export function OfficeLayout({ me }: { me: Me }) {
   const loc = useLocation();
   useEffect(() => setMenuOpen(false), [loc.pathname]);
   const corner = useCornerUnread();
+  const orders = useNewOrders(me.permissions.viewFinancial);
+  const newOrders = orders.data?.new ?? 0;
   const cornerNew = corner.data?.unread ?? 0;
-  const alerts = newInq + (pending.data?.length ?? 0) + cornerNew;
+  const alerts = newInq + (pending.data?.length ?? 0) + cornerNew + newOrders;
 
   async function logout() {
     await api.post("/logout");
@@ -57,6 +60,7 @@ export function OfficeLayout({ me }: { me: Me }) {
           )}
           {me.permissions.editSchedule && <NavLink to="/messages">Customer msgs</NavLink>}
           {me.inventory && <NavLink to="/inventory">Inventory</NavLink>}
+          {me.permissions.viewFinancial && <NavLink to="/orders">Orders {newOrders ? <span className="badge corner-badge">{newOrders}</span> : null}</NavLink>}
           {me.permissions.editSchedule && (
             <NavLink to="/notes">Sched. notes {notes.data?.length ? <span className="badge soft">{notes.data.length}</span> : null}</NavLink>
           )}

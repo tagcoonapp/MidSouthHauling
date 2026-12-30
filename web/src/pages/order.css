@@ -1,0 +1,48 @@
+/* Public order form: Jotform-like look (light, Premier teal), the same in light and dark mode. */
+.order-page { min-height: 100vh; background: #f1f5ff; color: #2c3345; padding: 0 0 40px; font-size: 16px; }
+.order-page .op-header { background: #005875; padding: 18px; text-align: center; }
+.order-page .op-header img { max-height: 110px; max-width: 80%; }
+.order-page .op-card { max-width: 720px; margin: 16px auto 0; background: #fff; border: 1px solid #e6e6e6; border-radius: 10px; box-shadow: 0 4px 16px rgb(0 0 0 / .06); }
+.order-page .pad { padding: 20px 22px; }
+.order-page .center { text-align: center; }
+.order-page h2 { color: #2c3345; font-size: 22px; margin: 0 0 8px; }
+.order-page .op-h { text-align: center; color: #005875; }
+.order-page .building { display: flex; gap: 16px; padding: 16px; align-items: center; }
+.order-page .building img { width: 160px; height: 120px; object-fit: cover; border-radius: 8px; flex: none; }
+.order-page .op-title { font-size: 19px; font-weight: 800; color: #2c3345; }
+.order-page .op-sub { color: #57647e; font-size: 14px; }
+.order-page .op-prices { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 8px; }
+.order-page .op-prices span { display: flex; flex-direction: column; }
+.order-page .op-prices small { color: #57647e; font-size: 12px; }
+.order-page .op-prices b { color: #005875; font-size: 17px; }
+.order-page .op-warn, .order-page .op-error { margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: #ffd6d6; color: #8a1c1c; font-size: 14px; }
+.order-page .op-choose { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 8px; }
+.order-page .op-choose button { padding: 10px 14px; border-radius: 8px; border: 2px solid #005875; background: #fff; color: #005875; font-weight: 700; font-size: 15px; cursor: pointer; }
+.order-page .op-choose button.on { background: #005875; color: #fff; }
+.order-page .op-muted { text-align: center; color: #57647e; margin-top: 10px; }
+.order-page .op-form hr { border: 0; border-top: 1px solid #e6e6e6; margin: 18px 0; }
+.order-page .op-row { margin: 14px 0; }
+.order-page .op-label { font-weight: 700; margin-bottom: 6px; color: #2c3345; font-size: 15px; line-height: 1.4; }
+.order-page .op-req { color: #f23a3c; }
+.order-page input:not([type=radio]):not([type=checkbox]):not([type=file]) { width: 100%; background: #fff; color: #2c3345; border: 1px solid #b8bdc9; border-radius: 4px; padding: 10px 12px; font-size: 16px; }
+.order-page input:focus { outline: 2px solid #1a728f55; border-color: #1a728f; }
+.order-page .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.order-page .op-addr { display: grid; gap: 8px; }
+.order-page .op-choice { display: flex; align-items: flex-start; gap: 8px; margin: 6px 0; font-size: 15px; color: #2c3345; cursor: pointer; }
+.order-page .op-choice input { width: 18px; height: 18px; margin-top: 2px; flex: none; }
+.order-page .op-note { font-size: 14px; color: #57647e; margin: 10px 0; line-height: 1.45; }
+.order-page .op-upload { display: block; border: 2px dashed #b8bdc9; border-radius: 8px; padding: 16px; text-align: center; color: #005875; font-weight: 700; cursor: pointer; background: #f5fdff; }
+.order-page .op-upload input { display: none; }
+.order-page .op-blocks { width: 100%; border-collapse: collapse; font-size: 14px; }
+.order-page .op-blocks td { border: 1px solid #2c3345; padding: 6px 8px; color: #2c3345; background: #fff; }
+.order-page .op-sig { position: relative; }
+.order-page .op-sig canvas { width: 100%; height: 160px; border: 1px solid #b8bdc9; border-radius: 6px; background: #fff; touch-action: none; display: block; }
+.order-page .op-clear { position: absolute; right: 8px; top: 8px; border: 1px solid #b8bdc9; background: #fff; color: #2c3345; border-radius: 6px; padding: 4px 10px; font-size: 13px; cursor: pointer; }
+.order-page .op-submit { display: block; width: 100%; margin-top: 18px; padding: 14px; border: 0; border-radius: 8px; background: #005875; color: #fff; font-size: 18px; font-weight: 800; cursor: pointer; }
+.order-page .op-submit:disabled { opacity: .6; }
+.order-page a { color: #005875; }
+@media (max-width: 600px) {
+  .order-page .building { flex-direction: column; align-items: flex-start; }
+  .order-page .building img { width: 100%; height: 200px; }
+  .order-page .op-card { margin: 12px 10px 0; }
+}

@@ -7,6 +7,7 @@ import { api } from "../api";
 import type { Discounts } from "../../../shared/sales";
 import { RETAIL_NAMES, RETAIL_PRICES } from "../../../shared/retailPrices";
 import { ErrorText, Modal } from "../components/bits";
+import { OrderLinks } from "./Orders";
 import { fmtDateTime } from "../util";
 
 interface SoaLink { label: string; url: string }
@@ -361,6 +362,7 @@ function ItemDetail({ item: i, edit, wpReady }: { item: InventoryItem; edit: boo
           <div><span className="muted small">Monthly (cash + {i.condition === "used" ? "$150" : "$300"}) ÷ 27</span><b>{i.monthlyCents === null ? "Needs a cash price" : `${usdc(i.monthlyCents)}/mo + tax`}</b></div>
         </div>
         {field("soaUrl", "Sheds of Anniston link", { placeholder: "https://shedsofanniston.com/…" })}
+        {edit && <div style={{ gridColumn: "1 / -1" }}><OrderLinks itemId={i.id} /></div>}
       </div>
       <div className="form mt">
         {field("details", "Notes (color, roof, options, damage… used for the listing)", { area: true, rows: 2 })}

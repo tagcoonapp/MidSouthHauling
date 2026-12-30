@@ -21,6 +21,8 @@ import { Landing } from "./pages/Landing";
 import { PrivateMoves } from "./pages/PrivateMoves";
 import { SchedulingNotes } from "./pages/SchedulingNotes";
 import { CornerPage } from "./pages/Corner";
+import { OrderPage } from "./pages/OrderPage";
+import { OrdersPage } from "./pages/Orders";
 import { ShopBuilds } from "./pages/ShopBuilds";
 import { CustomerMessagesPage } from "./components/CustomerMessages";
 import { InventoryPage } from "./pages/Inventory";
@@ -41,7 +43,13 @@ export function useMe() {
   });
 }
 
+/** The public order form works signed in or out; everything else goes through the normal app. */
 export function App() {
+  if (window.location.pathname.startsWith("/order/")) return <OrderPage />;
+  return <MainApp />;
+}
+
+function MainApp() {
   const me = useMe();
   const setup = useQuery({
     queryKey: ["setup"],
@@ -89,6 +97,7 @@ export function App() {
         <Route path="/completed" element={<Completed />} />
         {user.permissions.editSchedule && <Route path="/notes" element={<SchedulingNotes />} />}
         <Route path="/corner" element={<CornerPage me={user} />} />
+        {user.permissions.viewFinancial && <Route path="/orders" element={<OrdersPage />} />}
         {user.permissions.editSchedule && <Route path="/moves" element={<PrivateMoves />} />}
         {user.permissions.editSchedule && <Route path="/messages" element={<CustomerMessagesPage />} />}
         {user.inventory && <Route path="/inventory" element={<InventoryPage me={user} />} />}

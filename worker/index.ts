@@ -18,6 +18,7 @@ import { daysOffRoutes } from "./routes/days-off";
 import { missedRoutes } from "./routes/missed";
 import { farRoutes } from "./routes/far";
 import { cornerRoutes } from "./routes/corner";
+import { orderRoutes, publicOrderRoutes } from "./routes/orders";
 import { sendNoteReminders } from "./routes/scheduling-notes";
 import { handleTaskEmail } from "./task-email";
 import { retryTakeDowns, sweepInventoryTasks } from "./inventory";
@@ -38,7 +39,7 @@ app.use("*", async (c, next) => {
 
 // Everything except sign-in/setup needs a signed-in user. (/me checks for itself.)
 const PUBLIC = new Set(["/api/setup", "/api/login", "/api/logout", "/api/me", "/api/me/password", "/api/public/inquiries"]);
-app.use("*", (c, next) => (PUBLIC.has(c.req.path) ? next() : requireUser(c, next)));
+app.use("*", (c, next) => (PUBLIC.has(c.req.path) || c.req.path.startsWith("/api/public/orders/") ? next() : requireUser(c, next)));
 
 app.route("/", authRoutes);
 app.route("/team", teamRoutes);
@@ -59,6 +60,8 @@ app.route("/days-off", daysOffRoutes);
 app.route("/missed", missedRoutes);
 app.route("/far-deliveries", farRoutes);
 app.route("/corner", cornerRoutes);
+app.route("/public/orders", publicOrderRoutes);
+app.route("/orders", orderRoutes);
 app.route("/jobs", jobRoutes);
 app.route("/photos", photoRoutes);
 app.route("/", listRoutes);

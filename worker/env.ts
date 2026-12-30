@@ -3,6 +3,8 @@ import type { Role } from "../shared/domain";
 export interface Env {
   DB: D1Database;
   FILES: R2Bucket;
+  /** Base64 AES-256 key that encrypts order forms (SSNs, card details, ID pictures). Secret. */
+  ORDER_KEY?: string;
   LOGIN_LIMITER?: RateLimit;
   TIMEZONE: string;
   /** Secret. Set in Cloudflare → midsouthhauling → Settings → Variables and Secrets. */
