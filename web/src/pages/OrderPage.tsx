@@ -80,12 +80,17 @@ export function OrderPage() {
 
       <div className="op-card pad">
         <h2 className="op-h">Order Your Building Today!!</h2>
-        <div className="op-choose">
-          {(Object.keys(ORDER_FORM_LABELS) as OrderForm[]).map((k) => (
-            <button key={k} type="button" className={form === k ? "on" : ""} onClick={() => setForm(k)}>{ORDER_FORM_LABELS[k]}</button>
-          ))}
-        </div>
-        {!form && <p className="op-muted">Pick how you'd like to buy it.</p>}
+        {/* The link the dealer sends picks the form; customers only see the switcher on a link without one. */}
+        {!isOrderForm(f0) && (
+          <>
+            <div className="op-choose">
+              {(Object.keys(ORDER_FORM_LABELS) as OrderForm[]).map((k) => (
+                <button key={k} type="button" className={form === k ? "on" : ""} onClick={() => setForm(k)}>{ORDER_FORM_LABELS[k]}</button>
+              ))}
+            </div>
+            {!form && <p className="op-muted">Pick how you'd like to buy it.</p>}
+          </>
+        )}
       </div>
 
       {form && (
