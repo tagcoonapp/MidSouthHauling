@@ -5,6 +5,9 @@ export interface Env {
   FILES: R2Bucket;
   /** Base64 AES-256 key that encrypts order forms (SSNs, card details, ID pictures). Secret. */
   ORDER_KEY?: string;
+  /** Web Push: public key (base64url) and private key (JWK JSON, secret). */
+  VAPID_PUBLIC?: string;
+  VAPID_PRIVATE?: string;
   LOGIN_LIMITER?: RateLimit;
   TIMEZONE: string;
   /** Secret. Set in Cloudflare → midsouthhauling → Settings → Variables and Secrets. */

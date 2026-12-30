@@ -5,6 +5,7 @@ import { RETAIL_NAMES, salesSize, serialStyleSize } from "../../shared/retailPri
 import { salesPrices } from "../../shared/sales";
 import { inventoryAccess } from "../../shared/domain";
 import { newId, requirePermission } from "../auth";
+import { pushNewOrder } from "../push";
 import type { AppEnv } from "../env";
 import { effectivePrice, loadDiscounts, priceSerial, type ItemRow } from "../inventory";
 
@@ -120,6 +121,10 @@ publicOrderRoutes.post("/:token", async (c) => {
     await c.env.FILES.put(key, await seal(c.env, new Uint8Array(await f.file.arrayBuffer())), { httpMetadata: { contentType: "application/octet-stream" } });
     await c.env.DB.prepare("INSERT INTO order_files (id, order_id, kind, r2_key, content_type) VALUES (?, ?, ?, ?, ?)").bind(fid, id, f.kind, key, f.file.type || "image/png").run();
   }
+  // Phone notification to Brett (home-screen app).
+  c.executionCtx.waitUntil(pushNewOrder(c.env, {
+    title: `New order: ${ORDER_FORM_LABELS[which]}`, body: `${nm}, ${i.building || i.title}${i.serial ? ` (${i.serial})` : ""}`, url: "/orders", tag: `order-${id}`,
+  }).catch((e) => console.error("order push", e)));
   // Text the office phone.
   if (c.env.ALERT_EMAIL && c.env.ALERT_TO) {
     c.executionCtx.waitUntil(c.env.ALERT_EMAIL.send({

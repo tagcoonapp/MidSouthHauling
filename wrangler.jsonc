@@ -32,6 +32,8 @@
   ],
   "vars": {
     "ALERT_TO": "2563993967@vtext.com",
+    // Web Push public key (the private half is the VAPID_PRIVATE secret).
+    "VAPID_PUBLIC": "BC0V83hl3hBUhu7OuwaN6A8zVwO0vIC2pGZByoZ6nKkeNvZM_TQXU6n8QhMATXj2E0qgYAa_v9yW5n71OT7J6UY",
     "TIMEZONE": "America/Chicago",
     "SOA_URL": "https://shedsofanniston.com"
   }
