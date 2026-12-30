@@ -91,6 +91,7 @@ inventoryRoutes.patch("/:id", canEdit, async (c) => {
   }
   if (serial !== undefined) set("serial", serial.toUpperCase());
   if (b.photosUpdated === true) sets.push("photos_changed_at = NULL");
+  if (b.priceUpdated === true) sets.push("price_changed_at = NULL");
   if (typeof b.manualStyle === "string") set("manual_style", RETAIL_NAMES[b.manualStyle] ? b.manualStyle : "");
   if (typeof b.manualSize === "string") set("manual_size", /^\d{1,2}x\d{1,2}$/.test(b.manualSize) ? b.manualSize : "");
   if (typeof b.manualYear === "string") set("manual_year", /^\d{2}$/.test(b.manualYear) ? b.manualYear : "");

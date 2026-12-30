@@ -22,12 +22,12 @@ describe("sales pricing", () => {
 import { retailPriceCents, serialStyleSize } from "../shared/retailPrices";
 describe("retail sheet", () => {
   it("prices new buildings from the serial", () => {
-    expect(retailPriceCents("ULB-305353-1224-092126")).toBe(939500);
-    expect(retailPriceCents("UUTX-1-1016-010125")).toBe(499500);
-    expect(retailPriceCents("UCLC-2-1232-010125")).toBe(1354500); // serial UCLC = sheet UCLBC
-    expect(retailPriceCents("UPG-3-1224-010125")).toBe(999500); // UPG = UG
-    expect(retailPriceCents("UPLG-3-1224-010125")).toBe(1119500); // UPLG = ULG
-    expect(retailPriceCents("UPCS-3-810-010125")).toBe(339500);
+    expect(retailPriceCents("ULB-305353-1224-092126")).toBe(969500);
+    expect(retailPriceCents("UUTX-1-1016-010125")).toBe(519500);
+    expect(retailPriceCents("UCLC-2-1232-010125")).toBe(1384500); // serial UCLC = sheet UCLBC
+    expect(retailPriceCents("UPG-3-1224-010125")).toBe(1029500); // UPG = UG
+    expect(retailPriceCents("UPLG-3-1224-010125")).toBe(1149500); // UPLG = ULG
+    expect(retailPriceCents("UPCS-3-810-010125")).toBe(349500);
     expect(retailPriceCents("MSLB-3-1224-010125")).toBeNull(); // metal isn't on this sheet
     expect(serialStyleSize("USUTX-239437E-1232-1")).toEqual({ code: "USUTX", size: "12x32" });
   });

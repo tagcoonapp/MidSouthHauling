@@ -189,6 +189,7 @@ function Pill({ kind, children }: { kind: "ok" | "warn" | "mute" | "bad"; childr
 
 function soaPill(i: InventoryItem) {
   if (i.photosChanged && i.status === "available") return <Pill kind="warn">Pictures changed: update SOA + FB</Pill>;
+  if (i.priceChanged && i.status === "available") return <Pill kind="warn">Price changed: update SOA + FB</Pill>;
   if (i.soaStatus === "posted") return <Pill kind="ok">On Sheds of Anniston</Pill>;
   if (i.soaStatus === "remove") return <Pill kind="bad">Delete from SOA</Pill>;
   if (i.soaStatus === "removed") return <Pill kind="mute">Off SOA</Pill>;
@@ -374,6 +375,7 @@ function ItemDetail({ item: i, edit, wpReady }: { item: InventoryItem; edit: boo
 
       {edit && (
         <div className="row-wrap mt" style={{ gap: 6 }}>
+          {i.priceChanged && i.status === "available" && <button className="btn small" onClick={() => patch.mutate({ priceUpdated: true })}>✓ New price posted</button>}
           {i.photosChanged && i.status === "available" && <button className="btn small" onClick={() => patch.mutate({ photosUpdated: true })}>✓ New pictures posted</button>}
           {i.soaStatus !== "posted" && i.status === "available" && <button className="btn small" onClick={() => patch.mutate({ soaStatus: "posted" })}>✓ On Sheds of Anniston</button>}
           {i.fbStatus === "none" && i.status === "available" && <button className="btn small" onClick={() => patch.mutate({ fbStatus: "draft" })}>✓ FB draft saved</button>}

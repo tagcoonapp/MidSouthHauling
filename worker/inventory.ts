@@ -9,7 +9,7 @@ import type { Env } from "./env";
 export interface ItemRow {
   id: string; serial: string; lot: string; details: string; price_cents: number | null; title: string; description: string;
   status: InventoryItem["status"]; soa_status: InventoryItem["soaStatus"]; soa_url: string; soa_post_id: number | null; soa_error: string;
-  fb_status: InventoryItem["fbStatus"]; fb_at: string | null; photos_changed_at?: string | null;
+  fb_status: InventoryItem["fbStatus"]; fb_at: string | null; photos_changed_at?: string | null; price_changed_at?: string | null;
   manual_style?: string; manual_size?: string; manual_year?: string; condition: "new" | "used"; price_manual: number; delivered_job_id: string | null; delivered_at: string | null; created_at: string;
   delivered_customer?: string | null;
 }
@@ -44,7 +44,7 @@ export function toItem(r: ItemRow, photos: { id: string }[], d: Discounts): Inve
     modelYear: r.serial ? modelYear(r.serial) : (r.manual_year || null),
     downCents: sp.downCents, monthlyCents: sp.monthlyCents,
     title: r.title, description: r.description, status: r.status, soaStatus: r.soa_status, soaUrl: r.soa_url, soaError: r.soa_error,
-    fbStatus: r.fb_status, fbAt: r.fb_at, photosChanged: !!r.photos_changed_at, deliveredAt: r.delivered_at, deliveredCustomer: r.delivered_customer ?? null,
+    fbStatus: r.fb_status, fbAt: r.fb_at, photosChanged: !!r.photos_changed_at, priceChanged: !!r.price_changed_at, deliveredAt: r.delivered_at, deliveredCustomer: r.delivered_customer ?? null,
     photos: photos.map((p) => ({ id: p.id, url: `/api/inventory/photos/${p.id}` })), tag: null, createdAt: r.created_at,
   };
 }

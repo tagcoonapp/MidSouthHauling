@@ -52,6 +52,8 @@ export interface InventoryItem {
   manualYear?: string;
   /** New pictures replaced the old ones after it was posted: redo the pictures on Sheds of Anniston and the Facebook draft. */
   photosChanged?: boolean;
+  /** The price changed after it was posted (new retail sheet): update the price and description on SOA and the FB draft. */
+  priceChanged?: boolean;
   /** When the FB draft was made or Brett posted it. */
   fbAt: string | null;
   deliveredAt: string | null;
@@ -104,7 +106,7 @@ export function soaImportPrompt(siteUrl: string): string {
 /** Claude in Chrome: post new buildings to shedsofanniston.com and make Facebook Marketplace drafts. */
 /** A Facebook listing Brett posted this many days ago gets redone and put back in drafts for him to repost. */
 export const RELIST_DAYS = 7;
-export const needsPost = (i: InventoryItem) => i.status === "available" && (i.soaStatus === "none" || i.fbStatus === "none" || !!i.photosChanged);
+export const needsPost = (i: InventoryItem) => i.status === "available" && (i.soaStatus === "none" || i.fbStatus === "none" || !!i.photosChanged || !!i.priceChanged);
 export const needsRemove = (i: InventoryItem) => i.soaStatus === "remove" || (i.status !== "available" && i.fbStatus !== "none");
 export const needsRelist = (i: InventoryItem, now = Date.now()) =>
   i.status === "available" && i.fbStatus === "posted" && !!i.fbAt && now - Date.parse(i.fbAt) > RELIST_DAYS * 86_400_000;
@@ -147,6 +149,13 @@ RULES:
    - On Facebook, delete its old listing (active or draft) and create a new one with the new photos, title, description and the
      DOWN PAYMENT as the price. SAVE AS DRAFT. Do not publish.
    - Then click "✓ New pictures posted" for that building.
+
+3c. NEW PRICES: buildings marked "Price changed". The price went up on the new retail sheet.
+   - On Sheds of Anniston, open its listing (its "Sheds of Anniston link"), set the price to the CASH PRICE now shown on my
+     Inventory page, replace the description with the one on my Inventory page (it has the new cash and monthly prices), and update it.
+   - On Facebook, open its listing (active or draft) and replace the description with the one on my Inventory page. The Facebook
+     price stays the DOWN PAYMENT. If it was a draft, SAVE AS DRAFT again; if it was posted, just save the changes.
+   - Then click "✓ New price posted" for that building.
 
 4. OLD FACEBOOK LISTINGS: buildings marked "Redo FB listing" (I posted them over ${RELIST_DAYS} days ago).
    - On my Inventory page click "✨ Write listing with Claude" to get a fresh title and description, and wait for it.
